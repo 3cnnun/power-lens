@@ -1,0 +1,9 @@
+/target/
+/dist/
+/app.res
+*.log
+*.pdb
+.vs/
+.idea/
+.vscode/
+*.user
