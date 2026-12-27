@@ -34,6 +34,26 @@ pub enum PowerMode {
     Hybrid,
 }
 
+/// Detected source of the processor package energy counters.
+/// AMD APU platforms expose `Apu Power` / `Socket Power`;
+/// Intel platforms expose `RAPL_Package0_*` counters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackagePlatform {
+    AmdApu,
+    Intel,
+    Unknown,
+}
+
+impl PackagePlatform {
+    pub fn label(self) -> &'static str {
+        match self {
+            PackagePlatform::AmdApu => "APU 封装",
+            PackagePlatform::Intel => "CPU 封装",
+            PackagePlatform::Unknown => "处理器封装",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct PowerSnapshot {
     pub timestamp: Instant,
@@ -50,7 +70,8 @@ pub struct PowerSnapshot {
     pub remaining_wh: f64,
     pub full_wh: f64,
     pub chip_available: bool,
-    pub apu_w: f64,
+    pub platform: PackagePlatform,
+    pub package_w: f64,
     pub cpu_w: f64,
     pub gpu_w: f64,
     pub npu_w: f64,
@@ -80,7 +101,8 @@ impl Default for PowerSnapshot {
             remaining_wh: 0.0,
             full_wh: 0.0,
             chip_available: false,
-            apu_w: 0.0,
+            platform: PackagePlatform::Unknown,
+            package_w: 0.0,
             cpu_w: 0.0,
             gpu_w: 0.0,
             npu_w: 0.0,
@@ -240,12 +262,13 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
     let mut smoothed_discharge = 0.0;
     let mut smoothed_voltage = 0.0;
     let mut have_battery = false;
-    let mut smoothed_apu = 0.0;
+    let mut smoothed_package = 0.0;
     let mut smoothed_cpu = 0.0;
     let mut smoothed_gpu = 0.0;
     let mut smoothed_npu = 0.0;
     let mut smoothed_system = 0.0;
     let mut have_chip = false;
+    let mut platform = PackagePlatform::Unknown;
     let mut prev_energy: HashMap<String, (i64, i64)> = HashMap::new();
     let mut sample_count: u32 = 0;
     let mut iteration: u64 = 0;
@@ -400,6 +423,13 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
                     if sample_count == 0 {
                         crate::debug_log(&format!("energy rows={} sample={:?}", rows.len(), rows.iter().take(10).collect::<Vec<_>>()));
                     }
+                    if platform == PackagePlatform::Unknown {
+                        if rows.iter().any(|(name, _, _)| name == "RAPL_Package0_PKG") {
+                            platform = PackagePlatform::Intel;
+                        } else if rows.iter().any(|(name, _, _)| name == "Apu Power" || name == "Socket Power") {
+                            platform = PackagePlatform::AmdApu;
+                        }
+                    }
                     let mut raw: HashMap<String, f64> = HashMap::new();
                     for (name, energy, ticks) in &rows {
                         if let Some((old_energy, old_ticks)) = prev_energy.get(name) {
@@ -412,29 +442,44 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
                         }
                         prev_energy.insert(name.clone(), (*energy, *ticks));
                     }
-                    let apu = raw.get("Apu Power").or_else(|| raw.get("Socket Power")).copied();
+                    // Counter names differ by platform:
+                    // AMD APU: Apu Power / Socket Power, CPU Power, GPU Power, NPU Power
+                    // Intel RAPL: RAPL_Package0_PKG, PP0 (CPU), PP1 (iGPU)
+                    let package = raw.get("Apu Power")
+                        .or_else(|| raw.get("Socket Power"))
+                        .or_else(|| raw.get("RAPL_Package0_PKG"))
+                        .copied();
+                    let cpu = raw.get("CPU Power")
+                        .or_else(|| raw.get("RAPL_Package0_PP0"))
+                        .copied();
+                    let gpu = raw.get("GPU Power")
+                        .or_else(|| raw.get("RAPL_Package0_PP1"))
+                        .copied();
+                    let npu = raw.get("NPU Power").copied();
+                    let system = raw.get("System Power").copied();
                     if sample_count == 0 {
                         crate::debug_log(&format!("raw power={:?}", raw));
                     }
-                    if let Some(raw_apu) = apu {
+                    if let Some(raw_package) = package {
                         if !have_chip {
-                            smoothed_apu = raw_apu;
-                            smoothed_cpu = raw.get("CPU Power").copied().unwrap_or(0.0);
-                            smoothed_gpu = raw.get("GPU Power").copied().unwrap_or(0.0);
-                            smoothed_npu = raw.get("NPU Power").copied().unwrap_or(0.0);
-                            smoothed_system = raw.get("System Power").copied().unwrap_or(0.0);
+                            smoothed_package = raw_package;
+                            smoothed_cpu = cpu.unwrap_or(0.0);
+                            smoothed_gpu = gpu.unwrap_or(0.0);
+                            smoothed_npu = npu.unwrap_or(0.0);
+                            smoothed_system = system.unwrap_or(0.0);
                             have_chip = true;
                         } else {
-                            smoothed_apu += CHIP_SMOOTHING * (raw_apu - smoothed_apu);
-                            if let Some(v) = raw.get("CPU Power") { smoothed_cpu += CHIP_SMOOTHING * (v - smoothed_cpu); }
-                            if let Some(v) = raw.get("GPU Power") { smoothed_gpu += CHIP_SMOOTHING * (v - smoothed_gpu); }
-                            if let Some(v) = raw.get("NPU Power") { smoothed_npu += CHIP_SMOOTHING * (v - smoothed_npu); }
-                            if let Some(v) = raw.get("System Power") { smoothed_system += 0.2 * (v - smoothed_system); }
+                            smoothed_package += CHIP_SMOOTHING * (raw_package - smoothed_package);
+                            if let Some(v) = cpu { smoothed_cpu += CHIP_SMOOTHING * (v - smoothed_cpu); }
+                            if let Some(v) = gpu { smoothed_gpu += CHIP_SMOOTHING * (v - smoothed_gpu); }
+                            if let Some(v) = npu { smoothed_npu += CHIP_SMOOTHING * (v - smoothed_npu); }
+                            if let Some(v) = system { smoothed_system += 0.2 * (v - smoothed_system); }
                         }
                     }
                     if have_chip {
                         next.chip_available = true;
-                        next.apu_w = smoothed_apu.max(0.0);
+                        next.platform = platform;
+                        next.package_w = smoothed_package.max(0.0);
                         next.cpu_w = smoothed_cpu.max(0.0);
                         next.gpu_w = smoothed_gpu.max(0.0);
                         next.npu_w = smoothed_npu.max(0.0);
