@@ -64,7 +64,7 @@ pub const SHELL_XAML: &str = r##"
       <TextBlock x:Name="FooterBatteryText" Text="" FontFamily="Microsoft YaHei UI" FontSize="11.6" Foreground="#A4B7CF" />
       <TextBlock x:Name="FooterUpdatedText" Text="" FontFamily="Microsoft YaHei UI" FontSize="11.6" Foreground="#6B84A0" />
     </StackPanel>
-    <TextBlock Grid.Row="1" Text="口径：充放电、APU/CPU/GPU/NPU 为实测；≈ 为估算（PD输出≈整机负载估算+充电+转换损耗；显示按亮度建模，其余按本机电池基线校准）。"
+    <TextBlock Grid.Row="1" Text="口径：充放电、处理器封装/CPU/GPU/NPU 为实测；≈ 为估算（PD输出≈整机负载估算+充电+转换损耗；显示按亮度建模，其余按本机电池基线校准）。"
                FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#6B84A0" />
   </Grid>
 </Grid>
@@ -312,23 +312,24 @@ pub fn build_flow_xaml(s: &PowerSnapshot) -> String {
 
     let total = match s.mode {
         PowerMode::Discharging => s.discharge_w,
-        PowerMode::Charging => s.charge_w + s.apu_w,
+        PowerMode::Charging => s.charge_w + s.package_w,
         PowerMode::Hybrid => s.discharge_w,
         _ => 1.0,
     }.max(1.0);
 
-    let apu = s.apu_w;
+    let package = s.package_w;
     let other = if s.mode == PowerMode::Discharging {
-        (s.discharge_w - apu).max(0.0)
+        (s.discharge_w - package).max(0.0)
     } else {
         0.0
     };
 
+    let pkg_label = s.platform.label();
     let summary = match s.mode {
         PowerMode::Discharging => format!("整机放电 {} W（电量计实测）", fmt(s.discharge_w, 1)),
-        PowerMode::Charging => format!("实测：电池充电 +{} W · APU {} W ｜ 估算：PD 输出 ≈{} W", fmt(s.charge_w, 1), fmt(apu, 1), fmt(est.adapter_output_w, 1)),
+        PowerMode::Charging => format!("实测：电池充电 +{} W · {} {} W ｜ 估算：PD 输出 ≈{} W", fmt(s.charge_w, 1), pkg_label, fmt(package, 1), fmt(est.adapter_output_w, 1)),
         PowerMode::Hybrid => format!("整机由电池补电 {} W", fmt(s.discharge_w, 1)),
-        PowerMode::PluggedIdle => format!("实测：APU {} W ｜ 估算：整机负载 ≈{} W", fmt(apu, 1), fmt(est.system_load_w, 1)),
+        PowerMode::PluggedIdle => format!("实测：{} {} W ｜ 估算：整机负载 ≈{} W", pkg_label, fmt(package, 1), fmt(est.system_load_w, 1)),
         PowerMode::Unknown => "等待电量计读数".to_string(),
     };
     xaml.push_str(&format!(
@@ -337,20 +338,20 @@ pub fn build_flow_xaml(s: &PowerSnapshot) -> String {
     ));
 
     let bars: [(f64, &str, &str); 3] = [
-        (if apu > 0.01 { (s.cpu_w / apu).clamp(0.0, 1.0) } else { 0.0 }, "CPU", "#7098FF"),
-        (if apu > 0.01 { (s.gpu_w / apu).clamp(0.0, 1.0) } else { 0.0 }, "核显", "#FFB75C"),
-        (if apu > 0.01 { (s.npu_w / apu).clamp(0.0, 1.0) } else { 0.0 }, "NPU", "#CA9AFF"),
+        (if package > 0.01 { (s.cpu_w / package).clamp(0.0, 1.0) } else { 0.0 }, "CPU", "#7098FF"),
+        (if package > 0.01 { (s.gpu_w / package).clamp(0.0, 1.0) } else { 0.0 }, "核显", "#FFB75C"),
+        (if package > 0.01 { (s.npu_w / package).clamp(0.0, 1.0) } else { 0.0 }, "NPU", "#CA9AFF"),
     ];
-    let apu_sub = format!("CPU {} · 核显 {} · NPU {} W", fmt(s.cpu_w, 1), fmt(s.gpu_w, 1), fmt(s.npu_w, 1));
+    let package_sub = format!("CPU {} · 核显 {} · NPU {} W", fmt(s.cpu_w, 1), fmt(s.gpu_w, 1), fmt(s.npu_w, 1));
 
     match s.mode {
         PowerMode::Discharging => {
-            // Source -> Bus -> two destinations (APU + rest of system).
+            // Source -> Bus -> two destinations (package + rest of system).
             let total_t = 40.0;
-            let apu_t = (apu / total * total_t).clamp(6.0, total_t);
+            let package_t = (package / total * total_t).clamp(6.0, total_t);
             let other_t = (other / total * total_t).clamp(6.0, total_t);
             xaml.push_str(&ribbon(224.0, 210.0, 420.0, 210.0, total_t, "#66FFAB5E", "#FFAB5E"));
-            xaml.push_str(&ribbon(620.0, 188.0, 800.0, 128.0, apu_t, "#6665BEFF", "#65BEFF"));
+            xaml.push_str(&ribbon(620.0, 188.0, 800.0, 128.0, package_t, "#6665BEFF", "#65BEFF"));
             xaml.push_str(&ribbon(620.0, 234.0, 800.0, 296.0, other_t, "#6688A3C4", "#88A3C4"));
 
             xaml.push_str(&node(
@@ -363,7 +364,7 @@ pub fn build_flow_xaml(s: &PowerSnapshot) -> String {
             ));
             xaml.push_str(&node_rich(
                 800.0, 66.0, 256.0, 136.0, "#65BEFF", "#6665BEFF",
-                "去向 1 · APU 封装", &format!("{} W", fmt(apu, 1)), &apu_sub, "#88D6FF", Some(bars),
+                &format!("去向 1 · {}", pkg_label), &format!("{} W", fmt(package, 1)), &package_sub, "#88D6FF", Some(bars),
             ));
             let gpu_label = if est.dgpu_active { "NVIDIA 独显（唤醒）" } else { "NVIDIA 独显（休眠）" };
             let gpu_value = if est.dgpu_measured { format!("实测 {} W", fmt(est.dgpu_w, 1)) } else { format!("≈{} W", fmt(est.dgpu_w, 1)) };
@@ -380,14 +381,14 @@ pub fn build_flow_xaml(s: &PowerSnapshot) -> String {
         PowerMode::Charging | PowerMode::PluggedIdle => {
             let charge = s.charge_w;
             let adapter_total = est.adapter_output_w.max(1.0);
-            let apu_ref = apu.max(0.0);
+            let package_ref = package.max(0.0);
             let charge_branch = est.charge_branch_w.max(0.0);
             let rest_est = est.rest_w.max(0.0);
             let band = 64.0;
             let charge_t = if charge_branch > 0.05 { (charge_branch / adapter_total * band).max(6.0) } else { 0.0 };
-            let apu_t = (apu_ref / adapter_total * band).max(6.0);
+            let package_t = (package_ref / adapter_total * band).max(6.0);
             let rest_t = (rest_est / adapter_total * band).max(6.0);
-            let total_t = (charge_t + apu_t + rest_t).max(24.0);
+            let total_t = (charge_t + package_t + rest_t).max(24.0);
 
             // Incoming PD power (estimated) -> system bus.
             xaml.push_str(&ribbon(244.0, 205.0, 412.0, 205.0, total_t, "#6656C8FF", "#56C8FF"));
@@ -398,9 +399,9 @@ pub fn build_flow_xaml(s: &PowerSnapshot) -> String {
                 xaml.push_str(&ribbon(620.0, sy, 800.0, 96.0, charge_t, "#6646E8B8", "#46E8B8"));
                 cursor += charge_t;
             }
-            let sy = cursor + apu_t / 2.0;
-            xaml.push_str(&ribbon(620.0, sy, 800.0, 238.0, apu_t, "#6665BEFF", "#65BEFF"));
-            cursor += apu_t;
+            let sy = cursor + package_t / 2.0;
+            xaml.push_str(&ribbon(620.0, sy, 800.0, 238.0, package_t, "#6665BEFF", "#65BEFF"));
+            cursor += package_t;
             let sy = cursor + rest_t / 2.0;
             xaml.push_str(&ribbon(620.0, sy, 800.0, 392.0, rest_t, "#6688A3C4", "#88A3C4"));
 
@@ -412,7 +413,7 @@ pub fn build_flow_xaml(s: &PowerSnapshot) -> String {
             xaml.push_str(&node(
                 412.0, 143.0, 208.0, 124.0, "#56C8FF", "#6656C8FF",
                 "主机负载（估算）", &format!("≈{} W", fmt(est.system_load_w, 1)),
-                "APU实测 + 其余硬件估算", "#88D6FF",
+                "封装实测 + 其余硬件估算", "#88D6FF",
             ));
             xaml.push_str(&node(
                 800.0, 44.0, 256.0, 104.0, "#46E8B8", "#6646E8B8",
@@ -420,7 +421,7 @@ pub fn build_flow_xaml(s: &PowerSnapshot) -> String {
             ));
             xaml.push_str(&node_rich(
                 800.0, 164.0, 256.0, 148.0, "#65BEFF", "#6665BEFF",
-                "去向 2 · APU 封装（实测）", &format!("{} W", fmt(apu, 1)), &apu_sub, "#88D6FF", Some(bars),
+                &format!("去向 2 · {}（实测）", pkg_label), &format!("{} W", fmt(package, 1)), &package_sub, "#88D6FF", Some(bars),
             ));
             let gpu_label = if est.dgpu_active { "NVIDIA 独显（唤醒）" } else { "NVIDIA 独显（休眠）" };
             let gpu_value = if est.dgpu_measured { format!("实测 {} W", fmt(est.dgpu_w, 1)) } else { format!("≈{} W", fmt(est.dgpu_w, 1)) };
@@ -436,11 +437,11 @@ pub fn build_flow_xaml(s: &PowerSnapshot) -> String {
         }
         PowerMode::Hybrid => {
             let t = 36.0;
-            let apu_t = (apu / total * t).clamp(6.0, t);
-            let rest_t = ((s.discharge_w - apu).max(0.0) / total * t).clamp(6.0, t);
+            let package_t = (package / total * t).clamp(6.0, t);
+            let rest_t = ((s.discharge_w - package).max(0.0) / total * t).clamp(6.0, t);
             xaml.push_str(&ribbon(224.0, 150.0, 420.0, 195.0, 18.0, "#6656C8FF", "#56C8FF"));
             xaml.push_str(&ribbon(224.0, 270.0, 420.0, 225.0, 28.0, "#66FFAB5E", "#FFAB5E"));
-            xaml.push_str(&ribbon(620.0, 185.0, 800.0, 128.0, apu_t, "#6665BEFF", "#65BEFF"));
+            xaml.push_str(&ribbon(620.0, 185.0, 800.0, 128.0, package_t, "#6665BEFF", "#65BEFF"));
             xaml.push_str(&ribbon(620.0, 235.0, 800.0, 288.0, rest_t, "#6688A3C4", "#88A3C4"));
 
             xaml.push_str(&node(
@@ -457,7 +458,7 @@ pub fn build_flow_xaml(s: &PowerSnapshot) -> String {
             ));
             xaml.push_str(&node_rich(
                 800.0, 66.0, 256.0, 136.0, "#65BEFF", "#6665BEFF",
-                "去向 1 · APU 封装", &format!("{} W", fmt(apu, 1)), &apu_sub, "#88D6FF", Some(bars),
+                &format!("去向 1 · {}", pkg_label), &format!("{} W", fmt(package, 1)), &package_sub, "#88D6FF", Some(bars),
             ));
             xaml.push_str(&node(
                 800.0, 224.0, 256.0, 106.0, "#88A3C4", "#6688A3C4",

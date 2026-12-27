@@ -35,22 +35,23 @@ fn format_tray(s: &PowerSnapshot) -> String {
     if !s.battery_available && !s.chip_available {
         return "Power Lens · 正在读取传感器".to_string();
     }
+    let pkg = s.platform.label();
     match s.mode {
         PowerMode::Discharging => format!(
-            "放电 {:.1} W（整机） · APU {:.1} W · 电量 {:.0}%",
-            s.discharge_w, s.apu_w, s.battery_percent
+            "放电 {:.1} W（整机） · {} {:.1} W · 电量 {:.0}%",
+            s.discharge_w, pkg, s.package_w, s.battery_percent
         ),
         PowerMode::Charging => format!(
-            "充电 +{:.1} W · APU {:.1} W · 电量 {:.0}%",
-            s.charge_w, s.apu_w, s.battery_percent
+            "充电 +{:.1} W · {} {:.1} W · 电量 {:.0}%",
+            s.charge_w, pkg, s.package_w, s.battery_percent
         ),
         PowerMode::Hybrid => format!(
             "外接供电 · 电池补电 {:.1} W · 电量 {:.0}%",
             s.discharge_w, s.battery_percent
         ),
         _ => format!(
-            "已接通 · 充电 {:.1} W · APU {:.1} W · 电量 {:.0}%",
-            s.charge_w, s.apu_w, s.battery_percent
+            "已接通 · 充电 {:.1} W · {} {:.1} W · 电量 {:.0}%",
+            s.charge_w, pkg, s.package_w, s.battery_percent
         ),
     }
 }

@@ -110,9 +110,9 @@ impl PowerEstimator {
 
         // Self-calibrate the non-APU baseline from real whole-machine battery discharge.
         if s.mode == PowerMode::Discharging && s.battery_available && s.chip_available && !dgpu_active
-            && s.discharge_w > 4.0 && s.apu_w > 0.5
+            && s.discharge_w > 4.0 && s.package_w > 0.5
         {
-            let observed_rest = s.discharge_w - s.apu_w;
+            let observed_rest = s.discharge_w - s.package_w;
             if (2.0..=30.0).contains(&observed_rest) {
                 let sample_ref = observed_rest - DISPLAY_SLOPE_W_PER_100 * (brightness - REF_BRIGHTNESS) / 100.0;
                 if self.samples == 0 {
@@ -145,7 +145,7 @@ impl PowerEstimator {
                 e.display_w = display_model.min(e.rest_w);
                 e.dgpu_w = dgpu_w;
                 e.platform_w = (e.rest_w - e.display_w - dgpu_w).max(0.3);
-                e.system_load_w = s.apu_w.max(0.0) + e.rest_w;
+                e.system_load_w = s.package_w.max(0.0) + e.rest_w;
                 e.charge_branch_w = charge_branch;
                 e.charge_loss_w = charge_loss;
                 e.adapter_output_w = e.system_load_w + charge_branch;
@@ -153,7 +153,7 @@ impl PowerEstimator {
             }
             PowerMode::Discharging | PowerMode::Hybrid => {
                 // On battery the total rest is a measured difference; split it using model weights.
-                let measured_rest = (s.discharge_w - s.apu_w.max(0.0)).max(0.0);
+                let measured_rest = (s.discharge_w - s.package_w.max(0.0)).max(0.0);
                 let model_sum = (display_model + dgpu_w + (rest_model - display_model).max(0.3)).max(0.1);
                 let scale = if measured_rest > 0.05 { measured_rest / model_sum } else { 0.0 };
                 e.rest_w = measured_rest;
