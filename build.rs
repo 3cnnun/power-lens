@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 fn find_rc() -> Option<PathBuf> {
@@ -10,18 +10,29 @@ fn find_rc() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let root = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
-    let mut versions: Vec<PathBuf> = fs::read_dir(root)
-        .ok()?
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|path| path.is_dir())
-        .collect();
-    versions.sort();
-    versions.reverse();
-    for version in versions {
-        let rc = version.join("x64").join("rc.exe");
-        if rc.is_file() {
-            return Some(rc);
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for drive in ['C', 'D', 'E', 'F', 'G', 'H'] {
+        let root = PathBuf::from(format!("{drive}:\\Program Files (x86)\\Windows Kits\\10\\bin"));
+        if root.is_dir() { roots.push(root); }
+        let root2 = PathBuf::from(format!("{drive}:\\Windows Kits\\10\\bin"));
+        if root2.is_dir() { roots.push(root2); }
+    }
+    if let Some(kits) = env::var_os("WindowsSdkDir") {
+        roots.push(PathBuf::from(kits).join("bin"));
+    }
+    for root in roots {
+        let mut versions: Vec<PathBuf> = fs::read_dir(root)
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok().map(|e| e.path()))
+            .filter(|path| path.is_dir())
+            .collect();
+        versions.sort();
+        versions.reverse();
+        for version in versions {
+            let rc = version.join("x64").join("rc.exe");
+            if rc.is_file() { return Some(rc); }
         }
     }
     None

@@ -1,11 +1,14 @@
-use crate::sampler::{PowerMode, PowerSnapshot};
 use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
-use naui_winui3::Microsoft::UI::Xaml::Controls::{Border, ContentControl, TextBlock};
+use naui_winui3::Microsoft::UI::Xaml::Controls::{Border, TextBlock};
 use naui_winui3::Microsoft::UI::Xaml::Media::SolidColorBrush;
-use naui_winui3::Microsoft::UI::Xaml::{FrameworkElement, UIElement};
+use naui_winui3::Microsoft::UI::Xaml::{FrameworkElement, UIElement, Visibility};
 use windows::UI::Color;
 use windows_core::{HSTRING, Interface};
 
+use crate::sampler::{PowerMode, PowerSnapshot};
+
+/// Fixed, responsive WinUI 3 tree. No Viewbox uniform scaling: text keeps its
+/// DIP size while the center ribbon column stretches with the window.
 pub const SHELL_XAML: &str = r##"
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -19,7 +22,7 @@ pub const SHELL_XAML: &str = r##"
   <Grid.RowDefinitions>
     <RowDefinition Height="54" />
     <RowDefinition Height="*" />
-    <RowDefinition Height="44" />
+    <RowDefinition Height="48" />
   </Grid.RowDefinitions>
 
   <Grid x:Name="DragRegion" Grid.Row="0" Margin="24,0,152,0" Background="Transparent">
@@ -47,8 +50,115 @@ pub const SHELL_XAML: &str = r##"
   </Grid>
 
   <Border Grid.Row="1" Margin="22,0,22,10" Background="#E0121E32" BorderBrush="#2A405B"
-          BorderThickness="1" CornerRadius="20">
-    <ContentControl x:Name="FlowHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+           BorderThickness="1" CornerRadius="20" Padding="18,14">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollMode="Auto" HorizontalScrollMode="Disabled">
+      <Grid x:Name="FlowRoot" MinHeight="360">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <Border Grid.Row="0" CornerRadius="10" Background="#99152336" Padding="14,7" Margin="0,0,0,12">
+        <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+          <Border x:Name="BadgeDot" Width="8" Height="8" CornerRadius="4" Background="#46E8B8" VerticalAlignment="Center" />
+          <TextBlock x:Name="BadgeText" Text="正在初始化" FontFamily="Microsoft YaHei UI" FontSize="13"
+                     Foreground="#A4B7CF" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <Grid Grid.Row="1" ColumnSpacing="14">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="1.5*" MinWidth="190" />
+          <ColumnDefinition Width="1.1*" MinWidth="110" />
+          <ColumnDefinition Width="1.9*" MinWidth="240" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Source node -->
+        <Border x:Name="SourceCard" Grid.Column="0" CornerRadius="14" Background="#F3132136"
+                BorderBrush="#6656C8FF" BorderThickness="1.2" Padding="16,12" VerticalAlignment="Center">
+          <StackPanel>
+            <TextBlock x:Name="SourceTitle" Text="电源来源" FontFamily="Microsoft YaHei UI" FontSize="12.5" Foreground="#A4B7CF" TextWrapping="Wrap" />
+            <TextBlock x:Name="SourceValue" Text="--" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" FontSize="27" Foreground="#88D6FF" Margin="0,3,0,0" TextWrapping="Wrap" />
+            <TextBlock x:Name="SourceSub" Text="" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#8AA3BE" Margin="0,4,0,0" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+
+        <!-- Flow band + bus node -->
+        <Grid Grid.Column="1" VerticalAlignment="Center">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <Border x:Name="RibbonInput" Grid.Row="0" Height="18" CornerRadius="8" Margin="0,0,0,8" HorizontalAlignment="Stretch">
+            <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#6656C8FF" Offset="0"/><GradientStop Color="#56C8FF" Offset="1"/></LinearGradientBrush></Border.Background>
+          </Border>
+          <Border x:Name="BusCard" Grid.Row="1" CornerRadius="14" Background="#F3132136"
+                  BorderBrush="#6656C8FF" BorderThickness="1.2" Padding="14,11">
+            <StackPanel>
+              <TextBlock x:Name="BusTitle" Text="主机负载" FontFamily="Microsoft YaHei UI" FontSize="12.2" Foreground="#A4B7CF" TextWrapping="Wrap" />
+              <TextBlock x:Name="BusValue" Text="--" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" FontSize="25" Foreground="#88D6FF" Margin="0,2,0,0" TextWrapping="Wrap" />
+              <TextBlock x:Name="BusSub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#8AA3BE" Margin="0,2,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Border x:Name="RibbonCharge" Grid.Row="2" Height="16" CornerRadius="8" Margin="0,10,0,0" HorizontalAlignment="Stretch">
+            <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#6646E8B8" Offset="0"/><GradientStop Color="#46E8B8" Offset="1"/></LinearGradientBrush></Border.Background>
+          </Border>
+          <Border x:Name="RibbonPackage" Grid.Row="3" Height="16" CornerRadius="8" Margin="0,6,0,0" HorizontalAlignment="Stretch">
+            <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#6665BEFF" Offset="0"/><GradientStop Color="#65BEFF" Offset="1"/></LinearGradientBrush></Border.Background>
+          </Border>
+          <Border x:Name="RibbonRest" Grid.Row="4" Height="12" CornerRadius="8" Margin="0,6,0,0" HorizontalAlignment="Stretch">
+            <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#6688A3C4" Offset="0"/><GradientStop Color="#88A3C4" Offset="1"/></LinearGradientBrush></Border.Background>
+          </Border>
+        </Grid>
+
+        <!-- Destinations -->
+        <StackPanel Grid.Column="2" Spacing="10" VerticalAlignment="Center">
+          <Border x:Name="Dest1Card" CornerRadius="14" Background="#F3132136" BorderBrush="#6646E8B8"
+                  BorderThickness="1.2" Padding="15,11">
+            <StackPanel>
+              <TextBlock x:Name="Dest1Title" Text="去向 1" FontFamily="Microsoft YaHei UI" FontSize="12.2" Foreground="#A4B7CF" TextWrapping="Wrap" />
+              <TextBlock x:Name="Dest1Value" Text="--" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" FontSize="26" Foreground="#7BF2D5" Margin="0,2,0,0" TextWrapping="Wrap" />
+              <TextBlock x:Name="Dest1Sub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#8AA3BE" Margin="0,3,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Border x:Name="Dest2Card" CornerRadius="14" Background="#F3132136" BorderBrush="#6665BEFF"
+                  BorderThickness="1.2" Padding="15,11">
+            <StackPanel>
+              <TextBlock x:Name="Dest2Title" Text="去向 2" FontFamily="Microsoft YaHei UI" FontSize="12.2" Foreground="#A4B7CF" TextWrapping="Wrap" />
+              <TextBlock x:Name="Dest2Value" Text="--" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" FontSize="26" Foreground="#88D6FF" Margin="0,2,0,0" TextWrapping="Wrap" />
+              <TextBlock x:Name="Dest2Sub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#8AA3BE" Margin="0,3,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Border x:Name="Dest3Card" CornerRadius="14" Background="#F3132136" BorderBrush="#6688A3C4"
+                  BorderThickness="1.2" Padding="15,11">
+            <StackPanel>
+              <TextBlock x:Name="Dest3Title" Text="去向 3" FontFamily="Microsoft YaHei UI" FontSize="12.2" Foreground="#A4B7CF" TextWrapping="Wrap" />
+              <TextBlock x:Name="Dest3Value" Text="--" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" FontSize="26" Foreground="#E6EFFB" Margin="0,2,0,0" TextWrapping="Wrap" />
+              <Grid Margin="0,5,0,0" ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="显示面板" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#9FB4CD" />
+                <TextBlock x:Name="RowDisplay" Text="--" FontFamily="Bahnschrift SemiBold" FontSize="11" Foreground="#D7E4F3" Grid.Column="1" />
+              </Grid>
+              <Grid Margin="0,3,0,0" ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="内存/SSD/网络/风扇等" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#9FB4CD" />
+                <TextBlock x:Name="RowPlatform" Text="--" FontFamily="Bahnschrift SemiBold" FontSize="11" Foreground="#D7E4F3" Grid.Column="1" />
+              </Grid>
+              <Grid Margin="0,3,0,0" ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="RowDgpuLabel" Text="NVIDIA 独显" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#9FB4CD" />
+                <TextBlock x:Name="RowDgpu" Text="--" FontFamily="Bahnschrift SemiBold" FontSize="11" Foreground="#D7E4F3" Grid.Column="1" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
+      </Grid>
+    </ScrollViewer>
   </Border>
 
   <Grid Grid.Row="2" Margin="28,0,28,8">
@@ -64,51 +174,98 @@ pub const SHELL_XAML: &str = r##"
       <TextBlock x:Name="FooterBatteryText" Text="" FontFamily="Microsoft YaHei UI" FontSize="11.6" Foreground="#A4B7CF" />
       <TextBlock x:Name="FooterUpdatedText" Text="" FontFamily="Microsoft YaHei UI" FontSize="11.6" Foreground="#6B84A0" />
     </StackPanel>
-    <TextBlock Grid.Row="1" Text="口径：充放电、处理器封装/CPU/GPU/NPU 为实测；≈ 为估算（PD输出≈整机负载估算+充电+转换损耗；显示按亮度建模，其余按本机电池基线校准）。"
-               FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#6B84A0" />
+    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="18">
+      <TextBlock Text="口径：充放电、处理器封装/CPU/GPU/NPU 为实测；≈ 为估算，适配器输出按实测充电与整机负载推算。"
+                 FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#6B84A0" />
+      <TextBlock x:Name="FooterHealthText" Text="" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#A4B7CF" HorizontalAlignment="Right" />
+    </StackPanel>
   </Grid>
 </Grid>
 "##;
 
 pub struct UiHandles {
     pub drag_region: UIElement,
-    pub flow_host: ContentControl,
     pub pin_button: ToggleButton,
     pub status_pill: Border,
     pub status_dot: Border,
     pub status_text: TextBlock,
+    pub badge_dot: Border,
+    pub badge_text: TextBlock,
+    pub source_card: Border,
+    pub source_title: TextBlock,
+    pub source_value: TextBlock,
+    pub source_sub: TextBlock,
+    pub bus_card: Border,
+    pub bus_title: TextBlock,
+    pub bus_value: TextBlock,
+    pub bus_sub: TextBlock,
+    pub dest1_title: TextBlock,
+    pub dest1_value: TextBlock,
+    pub dest1_sub: TextBlock,
+    pub dest2_title: TextBlock,
+    pub dest2_value: TextBlock,
+    pub dest2_sub: TextBlock,
+    pub dest3_title: TextBlock,
+    pub dest3_value: TextBlock,
+    pub row_display: TextBlock,
+    pub row_platform: TextBlock,
+    pub row_dgpu_label: TextBlock,
+    pub row_dgpu: TextBlock,
+    pub ribbon_input: Border,
+    pub ribbon_charge: Border,
+    pub ribbon_package: Border,
+    pub ribbon_rest: Border,
     pub footer_dot: Border,
     pub footer_live: TextBlock,
     pub footer_battery: TextBlock,
     pub footer_updated: TextBlock,
+    pub footer_health: TextBlock,
 }
 
 impl UiHandles {
     pub fn from_root(root: FrameworkElement) -> windows_core::Result<Self> {
-        let get = |name: &str| -> windows_core::Result<windows_core::IInspectable> {
-            root.FindName(&HSTRING::from(name))
-        };
-        let drag_region = get("DragRegion")?.cast::<UIElement>()?;
-        let flow_host = get("FlowHost")?.cast::<ContentControl>()?;
-        let pin_button = get("PinButton")?.cast::<ToggleButton>()?;
-        let status_pill = get("StatusPill")?.cast::<Border>()?;
-        let status_dot = get("StatusDot")?.cast::<Border>()?;
-        let status_text = get("StatusText")?.cast::<TextBlock>()?;
-        let footer_dot = get("FooterDot")?.cast::<Border>()?;
-        let footer_live = get("FooterLiveText")?.cast::<TextBlock>()?;
-        let footer_battery = get("FooterBatteryText")?.cast::<TextBlock>()?;
-        let footer_updated = get("FooterUpdatedText")?.cast::<TextBlock>()?;
+        macro_rules! find {
+            ($name:literal, $ty:ty) => {
+                root.FindName(&HSTRING::from($name))?.cast::<$ty>()?
+            };
+        }
         Ok(Self {
-            drag_region,
-            flow_host,
-            pin_button,
-            status_pill,
-            status_dot,
-            status_text,
-            footer_dot,
-            footer_live,
-            footer_battery,
-            footer_updated,
+            drag_region: find!("DragRegion", UIElement),
+            pin_button: find!("PinButton", ToggleButton),
+            status_pill: find!("StatusPill", Border),
+            status_dot: find!("StatusDot", Border),
+            status_text: find!("StatusText", TextBlock),
+            badge_dot: find!("BadgeDot", Border),
+            badge_text: find!("BadgeText", TextBlock),
+            source_card: find!("SourceCard", Border),
+            source_title: find!("SourceTitle", TextBlock),
+            source_value: find!("SourceValue", TextBlock),
+            source_sub: find!("SourceSub", TextBlock),
+            bus_card: find!("BusCard", Border),
+            bus_title: find!("BusTitle", TextBlock),
+            bus_value: find!("BusValue", TextBlock),
+            bus_sub: find!("BusSub", TextBlock),
+            dest1_title: find!("Dest1Title", TextBlock),
+            dest1_value: find!("Dest1Value", TextBlock),
+            dest1_sub: find!("Dest1Sub", TextBlock),
+            dest2_title: find!("Dest2Title", TextBlock),
+            dest2_value: find!("Dest2Value", TextBlock),
+            dest2_sub: find!("Dest2Sub", TextBlock),
+            dest3_title: find!("Dest3Title", TextBlock),
+            dest3_value: find!("Dest3Value", TextBlock),
+            row_display: find!("RowDisplay", TextBlock),
+            row_platform: find!("RowPlatform", TextBlock),
+            row_dgpu_label: find!("RowDgpuLabel", TextBlock),
+            row_dgpu: find!("RowDgpu", TextBlock),
+            ribbon_input: find!("RibbonInput", Border),
+            ribbon_charge: find!("RibbonCharge", Border),
+            ribbon_package: find!("RibbonPackage", Border),
+            ribbon_rest: find!("RibbonRest", Border),
+            footer_dot: find!("FooterDot", Border),
+            footer_live: find!("FooterLiveText", TextBlock),
+            footer_battery: find!("FooterBatteryText", TextBlock),
+            footer_updated: find!("FooterUpdatedText", TextBlock),
+            footer_health: find!("FooterHealthText", TextBlock),
         })
     }
 
@@ -122,15 +279,165 @@ impl UiHandles {
             let _ = border.SetBackground(&brush);
         }
     }
+
+    pub fn set_card_border(border: &Border, argb: u32) {
+        if let Ok(brush) = SolidColorBrush::new() {
+            let _ = brush.SetColor(argb_to_color(argb));
+            let _ = border.SetBorderBrush(&brush);
+        }
+    }
+
+    pub fn update(&self, s: &PowerSnapshot, live: bool) {
+        let est = &s.estimate;
+        let color = mode_color(s.mode);
+        let pkg = s.platform.label();
+
+        Self::set_border_color(&self.status_dot, color);
+        Self::set_border_color(&self.footer_dot, color);
+        Self::set_border_color(&self.status_pill, (color & 0x00FF_FFFF) | 0x1A00_0000);
+        Self::set_text(&self.status_text, mode_label(s.mode));
+        Self::set_border_color(&self.badge_dot, color);
+        Self::set_card_border(&self.source_card, color);
+        Self::set_card_border(&self.bus_card, color);
+
+        let charger = s.charger.label();
+        let source_name = if s.mode == PowerMode::Discharging || s.mode == PowerMode::Hybrid {
+            "电池".to_string()
+        } else {
+            charger.to_string()
+        };
+        Self::set_text(&self.source_title, &format!("电源来源 · {source_name}"));
+
+        let badge = match s.mode {
+            PowerMode::Charging => format!(
+                "实测：{}充电 +{:.1} W · {} {:.1} W ｜ 估算：{}输出 ≈{:.1} W",
+                if s.charger.is_pd() { "PD " } else { "" },
+                s.charge_w, pkg, s.package_w, s.charger.short_label(), est.adapter_output_w
+            ),
+            PowerMode::PluggedIdle => format!("实测：{} {:.1} W ｜ 估算：整机负载 ≈{:.1} W", pkg, s.package_w, est.system_load_w),
+            PowerMode::Discharging => format!("实测：整机放电 {:.1} W · {} {:.1} W（电量计真值）", s.discharge_w, pkg, s.package_w),
+            PowerMode::Hybrid => format!("实测：电池补电 {:.1} W · {} {:.1} W", s.discharge_w, pkg, s.package_w),
+            PowerMode::Unknown => "等待电量计读数".to_string(),
+        };
+        Self::set_text(&self.badge_text, &badge);
+
+        let ribbons = ribbon_metrics(s);
+        self.ribbon_input.SetHeight(ribbons.input).ok();
+        self.ribbon_charge.SetHeight(ribbons.charge).ok();
+        self.ribbon_package.SetHeight(ribbons.package).ok();
+        self.ribbon_rest.SetHeight(ribbons.rest).ok();
+        self.ribbon_charge.SetVisibility(if ribbons.charge > 0.0 { Visibility::Visible } else { Visibility::Collapsed }).ok();
+
+        match s.mode {
+            PowerMode::Discharging | PowerMode::Hybrid => {
+                let rest = (s.discharge_w - s.package_w).max(0.0);
+                Self::set_text(&self.source_value, &format!("−{:.1} W", s.discharge_w));
+                Self::set_text(&self.source_sub, "整机功耗 · 电量计实测");
+                Self::set_text(&self.bus_title, "主机供电母线");
+                Self::set_text(&self.bus_value, &format!("{:.1} W", s.discharge_w));
+                Self::set_text(&self.bus_sub, "电池实际输出总功率");
+                Self::set_text(&self.dest1_title, &format!("去向 1 · {pkg}（实测）"));
+                Self::set_text(&self.dest1_value, &format!("{:.1} W", s.package_w));
+                Self::set_text(&self.dest1_sub, &format!("CPU {:.1} · 核显 {:.1} · NPU {:.1} W", s.cpu_w, s.gpu_w, s.npu_w));
+                Self::set_text(&self.dest2_title, "去向 2 · 电池充电");
+                Self::set_text(&self.dest2_value, "0.0 W");
+                Self::set_text(&self.dest2_sub, "电池模式未充电");
+                Self::set_text(&self.dest3_title, "去向 3 · 其余硬件（实测差值分解）");
+                Self::set_text(&self.dest3_value, &format!("{:.1} W", rest));
+                self.set_breakdown(s, est);
+            }
+            _ => {
+                let is_pd = s.charger.is_pd();
+                Self::set_text(&self.source_value, &format!("≈{:.1} W", est.adapter_output_w));
+                Self::set_text(&self.source_sub, &format!("{}输出估算 · 充电损耗≈{:.2} W", s.charger.short_label(), est.charge_loss_w));
+                Self::set_text(&self.bus_title, "主机负载（估算）");
+                Self::set_text(&self.bus_value, &format!("≈{:.1} W", est.system_load_w));
+                Self::set_text(&self.bus_sub, "处理器实测 + 其余硬件估算");
+                Self::set_text(&self.dest1_title, "去向 1 · 电池充电（实测）");
+                Self::set_text(&self.dest1_value, &format!("+{:.1} W", s.charge_w));
+                Self::set_text(&self.dest1_sub, &format!("充入电池 · 估算充电效率 {:.1}%", est.charge_efficiency * 100.0));
+                Self::set_text(&self.dest2_title, &format!("去向 2 · {pkg}（实测）"));
+                Self::set_text(&self.dest2_value, &format!("{:.1} W", s.package_w));
+                Self::set_text(&self.dest2_sub, &format!("CPU {:.1} · 核显 {:.1} · NPU {:.1} W · {}", s.cpu_w, s.gpu_w, s.npu_w, s.chip_source));
+                Self::set_text(&self.dest3_title, "去向 3 · 其余硬件（估算）");
+                Self::set_text(&self.dest3_value, &format!("≈{:.1} W", est.rest_w));
+                self.set_breakdown(s, est);
+                if is_pd {
+                    Self::set_text(&self.source_sub, &format!("USB-C PD 输出估算 · 损耗≈{:.2} W", est.charge_loss_w));
+                }
+            }
+        }
+
+        Self::set_text(
+            &self.footer_live,
+            if live { "实时采样中 · 原生 EMI/IOCTL" } else if !s.error.is_empty() { &s.error } else { "正在连接传感器…" },
+        );
+        Self::set_text(
+            &self.footer_battery,
+            &format!("电量 {:.1}% · {:.2} V · {:.2} A · 余量 {:.1} Wh",
+                s.battery_percent, s.voltage_v, s.battery_current_a, s.remaining_wh),
+        );
+        Self::set_text(&self.footer_updated, &format!("更新于 {}", crate::chrono_local_hhmmss()));
+        let health = if s.health_percent > 0.0 {
+            format!("电池健康 {:.1}% · 满充/设计 {:.1}/{:.1} Wh · 循环 {} 次",
+                s.health_percent, s.full_wh, s.design_wh, s.cycle_count)
+        } else {
+            "电池容量信息不可用".to_string()
+        };
+        Self::set_text(&self.footer_health, &health);
+    }
+
+    fn set_breakdown(&self, s: &PowerSnapshot, est: &crate::estimator::PowerEstimate) {
+        let measured_suffix = if s.mode == PowerMode::Discharging || s.mode == PowerMode::Hybrid { "" } else { "≈" };
+        Self::set_text(&self.row_display, &format!("{}{:.1} W", measured_suffix, est.display_w));
+        Self::set_text(&self.row_platform, &format!("{}{:.1} W", measured_suffix, est.platform_w));
+        let label = if s.dgpu_active { "NVIDIA 独显（唤醒）" } else { "NVIDIA 独显（休眠）" };
+        Self::set_text(&self.row_dgpu_label, label);
+        let dgpu = if est.dgpu_measured {
+            format!("实测 {:.1} W", est.dgpu_w)
+        } else {
+            format!("≈{:.1} W", est.dgpu_w)
+        };
+        Self::set_text(&self.row_dgpu, &dgpu);
+    }
+}
+
+struct RibbonMetrics {
+    input: f64,
+    charge: f64,
+    package: f64,
+    rest: f64,
+}
+
+fn ribbon_metrics(s: &PowerSnapshot) -> RibbonMetrics {
+    let charge = s.charge_w.max(0.0);
+    let package = s.package_w.max(0.0);
+    let rest = s.estimate.rest_w.max(0.0);
+    let total = match s.mode {
+        PowerMode::Charging | PowerMode::PluggedIdle => s.estimate.adapter_output_w.max(1.0),
+        PowerMode::Discharging | PowerMode::Hybrid => s.discharge_w.max(1.0),
+        _ => 1.0,
+    };
+    let scale = |w: f64| -> f64 {
+        if w <= 0.05 { 0.0 } else { (w / total * 42.0).clamp(6.0, 48.0) }
+    };
+    let charge_h = scale(charge);
+    let package_h = scale(package);
+    let rest_h = scale(rest);
+    RibbonMetrics {
+        input: if s.mode == PowerMode::Discharging || s.mode == PowerMode::Hybrid {
+            scale(s.discharge_w)
+        } else {
+            (charge_h + package_h + rest_h).clamp(18.0, 64.0)
+        },
+        charge: charge_h,
+        package: package_h,
+        rest: rest_h,
+    }
 }
 
 pub fn argb_to_color(argb: u32) -> Color {
-    Color {
-        A: (argb >> 24) as u8,
-        R: (argb >> 16) as u8,
-        G: (argb >> 8) as u8,
-        B: argb as u8,
-    }
+    Color { A: (argb >> 24) as u8, R: (argb >> 16) as u8, G: (argb >> 8) as u8, B: argb as u8 }
 }
 
 pub fn mode_color(mode: PowerMode) -> u32 {
@@ -151,328 +458,4 @@ pub fn mode_label(mode: PowerMode) -> &'static str {
         PowerMode::PluggedIdle => "外接电源 · 未充电",
         PowerMode::Unknown => "正在读取电量计",
     }
-}
-
-fn fmt(v: f64, decimals: usize) -> String {
-    format!("{:.*}", decimals, v.max(0.0))
-}
-
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
-}
-
-fn ribbon(x1: f64, y1: f64, x2: f64, y2: f64, thickness: f64, c1: &str, c2: &str) -> String {
-    let t = thickness.max(6.0);
-    let dx = (x2 - x1) * 0.52;
-    let top = format!(
-        "M {:.1},{:.1} C {:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
-        x1, y1 - t / 2.0, x1 + dx, y1 - t / 2.0, x2 - dx, y2 - t / 2.0, x2, y2 - t / 2.0
-    );
-    let bottom = format!(
-        " L {:.1},{:.1} C {:.1},{:.1} {:.1},{:.1} {:.1},{:.1} Z",
-        x2, y2 + t / 2.0, x2 - dx, y2 + t / 2.0, x1 + dx, y1 + t / 2.0, x1, y1 + t / 2.0
-    );
-    format!(
-        concat!(
-            "<Path Data=\"{}{}\" StrokeThickness=\"0\">",
-            "<Path.Fill><LinearGradientBrush StartPoint=\"0,0\" EndPoint=\"1,0\">",
-            "<GradientStop Color=\"{}\" Offset=\"0\"/><GradientStop Color=\"{}\" Offset=\"1\"/>",
-            "</LinearGradientBrush></Path.Fill></Path>"
-        ),
-        top, bottom, c1, c2
-    )
-}
-
-fn node(x: f64, y: f64, w: f64, h: f64, _border: &str, glow: &str, title: &str, value: &str, sub: &str, accent: &str) -> String {
-    let value_size = if value.ends_with(" W") { 31 } else { 20 };
-    format!(
-        concat!(
-            "<Border Canvas.Left=\"{:.1}\" Canvas.Top=\"{:.1}\" Width=\"{:.1}\" Height=\"{:.1}\" ",
-            "CornerRadius=\"14\" Background=\"#F3132136\" BorderBrush=\"{}\" BorderThickness=\"1.2\" Padding=\"16,10\">",
-            "<StackPanel VerticalAlignment=\"Center\">",
-            "<TextBlock Text=\"{}\" FontFamily=\"Microsoft YaHei UI\" FontSize=\"12.5\" Foreground=\"#A4B7CF\"/>",
-            "<TextBlock Text=\"{}\" FontFamily=\"Microsoft YaHei UI\" FontWeight=\"SemiBold\" FontSize=\"{}\" Foreground=\"{}\" Margin=\"0,2,0,0\"/>",
-            "<TextBlock Text=\"{}\" FontFamily=\"Microsoft YaHei UI\" FontSize=\"10.8\" Foreground=\"#8AA3BE\" TextTrimming=\"CharacterEllipsis\" Margin=\"0,2,0,0\"/>",
-            "</StackPanel></Border>"
-        ),
-        x, y, w, h, glow, esc(title), esc(value), value_size, accent, esc(sub)
-    )
-}
-
-fn node_rich(
-    x: f64, y: f64, w: f64, h: f64, _border: &str, glow: &str,
-    title: &str, value: &str, sub: &str, accent: &str,
-    bars: Option<[(f64, &str, &str); 3]>,
-) -> String {
-    let mut s = format!(
-        concat!(
-            "<Border Canvas.Left=\"{:.1}\" Canvas.Top=\"{:.1}\" Width=\"{:.1}\" Height=\"{:.1}\" ",
-            "CornerRadius=\"14\" Background=\"#F3132136\" BorderBrush=\"{}\" BorderThickness=\"1.2\" Padding=\"15,12\">",
-            "<StackPanel VerticalAlignment=\"Center\">",
-            "<TextBlock Text=\"{}\" FontFamily=\"Microsoft YaHei UI\" FontSize=\"12.5\" Foreground=\"#A4B7CF\"/>",
-            "<TextBlock Text=\"{}\" FontFamily=\"Bahnschrift SemiBold\" FontSize=\"29\" Foreground=\"{}\" Margin=\"0,1,0,0\"/>",
-            "<TextBlock Text=\"{}\" FontFamily=\"Microsoft YaHei UI\" FontSize=\"10.5\" Foreground=\"#8AA3BE\" Margin=\"0,1,0,0\"/>"
-        ),
-        x, y, w, h, glow, esc(title), esc(value), accent, esc(sub)
-    );
-    if let Some(items) = bars {
-        s.push_str("<StackPanel Margin=\"0,7,0,0\">");
-        for (frac, label, color) in items {
-            let width = (frac * (w - 34.0)).clamp(2.0, w - 34.0);
-            s.push_str(&format!(
-                concat!(
-                    "<Grid Margin=\"0,2,0,0\"><Grid.ColumnDefinitions>",
-                    "<ColumnDefinition Width=\"34\"/><ColumnDefinition Width=\"*\"/>",
-                    "</Grid.ColumnDefinitions>",
-                    "<TextBlock Text=\"{}\" FontFamily=\"Segoe UI Variable Display\" FontSize=\"10.5\" Foreground=\"#A4B7CF\" VerticalAlignment=\"Center\"/>",
-                    "<Border Grid.Column=\"1\" Height=\"5\" CornerRadius=\"2.5\" Background=\"#1D3049\" VerticalAlignment=\"Center\">",
-                    "<Border Width=\"{:.1}\" Height=\"5\" CornerRadius=\"2.5\" Background=\"{}\" HorizontalAlignment=\"Left\"/>",
-                    "</Border></Grid>"
-                ),
-                label, width, color
-            ));
-        }
-        s.push_str("</StackPanel>");
-    }
-    s.push_str("</StackPanel></Border>");
-    s
-}
-
-fn breakdown_row(label: &str, value: &str) -> String {
-    format!(
-        concat!(
-            "<Grid Margin=\"0,2,0,0\"><Grid.ColumnDefinitions>",
-            "<ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"Auto\"/>",
-            "</Grid.ColumnDefinitions>",
-            "<TextBlock Text=\"{}\" FontFamily=\"Microsoft YaHei UI\" FontSize=\"10.4\" Foreground=\"#9FB4CD\"/>",
-            "<TextBlock Grid.Column=\"1\" Text=\"{}\" FontFamily=\"Bahnschrift SemiBold\" FontSize=\"10.8\" Foreground=\"#D7E4F3\"/>",
-            "</Grid>"
-        ),
-        esc(label),
-        esc(value)
-    )
-}
-
-fn node_breakdown(
-    x: f64, y: f64, w: f64, h: f64, glow: &str,
-    title: &str, value: &str, accent: &str,
-    rows: &[(String, String)],
-) -> String {
-    let mut s = format!(
-        concat!(
-            "<Border Canvas.Left=\"{:.1}\" Canvas.Top=\"{:.1}\" Width=\"{:.1}\" Height=\"{:.1}\" ",
-            "CornerRadius=\"14\" Background=\"#F3132136\" BorderBrush=\"{}\" BorderThickness=\"1.2\" Padding=\"15,10\">",
-            "<StackPanel VerticalAlignment=\"Center\">",
-            "<TextBlock Text=\"{}\" FontFamily=\"Microsoft YaHei UI\" FontSize=\"12.2\" Foreground=\"#A4B7CF\"/>",
-            "<TextBlock Text=\"{}\" FontFamily=\"Microsoft YaHei UI\" FontWeight=\"SemiBold\" FontSize=\"29\" Foreground=\"{}\" Margin=\"0,1,0,0\"/>"
-        ),
-        x, y, w, h, glow, esc(title), esc(value), accent
-    );
-    for (label, val) in rows {
-        s.push_str(&breakdown_row(label, val));
-    }
-    s.push_str("</StackPanel></Border>");
-    s
-}
-
-fn header_badge(mode: PowerMode, summary: &str) -> String {
-    let color = match mode {
-        PowerMode::Charging => "#46E8B8",
-        PowerMode::Discharging => "#FFAB5E",
-        PowerMode::Hybrid => "#FF8471",
-        PowerMode::PluggedIdle => "#65BEFF",
-        PowerMode::Unknown => "#6B84A0",
-    };
-    format!(
-        concat!(
-            "<StackPanel Orientation=\"Horizontal\" Spacing=\"9\" VerticalAlignment=\"Center\">",
-            "<Ellipse Width=\"8\" Height=\"8\" Fill=\"{}\"/>",
-            "<TextBlock Text=\"{}\" FontFamily=\"Microsoft YaHei UI\" FontSize=\"13\" Foreground=\"#A4B7CF\"/>",
-            "<TextBlock Text=\"{}\" FontFamily=\"Microsoft YaHei UI\" FontSize=\"12\" Foreground=\"{}\"/>",
-            "</StackPanel>"
-        ),
-        color, esc(mode_label(mode)), esc(summary), color
-    )
-}
-
-/// Generate a fresh vector XAML flow diagram from the latest measured snapshot.
-/// All values are formatted locally (no external input), so the markup is safe.
-pub fn build_flow_xaml(s: &PowerSnapshot) -> String {
-    let est = &s.estimate;
-    let canvas_height = if matches!(s.mode, PowerMode::Charging | PowerMode::PluggedIdle) { 470 } else { 404 };
-    let mut xaml = String::new();
-    xaml.push_str(&format!(
-        concat!(
-            "<Viewbox xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" ",
-            "Stretch=\"Uniform\" HorizontalAlignment=\"Stretch\" VerticalAlignment=\"Center\">",
-            "<Canvas Width=\"1080\" Height=\"{}\">"
-        ),
-        canvas_height
-    ));
-
-    let total = match s.mode {
-        PowerMode::Discharging => s.discharge_w,
-        PowerMode::Charging => s.charge_w + s.package_w,
-        PowerMode::Hybrid => s.discharge_w,
-        _ => 1.0,
-    }.max(1.0);
-
-    let package = s.package_w;
-    let other = if s.mode == PowerMode::Discharging {
-        (s.discharge_w - package).max(0.0)
-    } else {
-        0.0
-    };
-
-    let pkg_label = s.platform.label();
-    let summary = match s.mode {
-        PowerMode::Discharging => format!("整机放电 {} W（电量计实测）", fmt(s.discharge_w, 1)),
-        PowerMode::Charging => format!("实测：电池充电 +{} W · {} {} W ｜ 估算：PD 输出 ≈{} W", fmt(s.charge_w, 1), pkg_label, fmt(package, 1), fmt(est.adapter_output_w, 1)),
-        PowerMode::Hybrid => format!("整机由电池补电 {} W", fmt(s.discharge_w, 1)),
-        PowerMode::PluggedIdle => format!("实测：{} {} W ｜ 估算：整机负载 ≈{} W", pkg_label, fmt(package, 1), fmt(est.system_load_w, 1)),
-        PowerMode::Unknown => "等待电量计读数".to_string(),
-    };
-    xaml.push_str(&format!(
-        "<Border Canvas.Left=\"0\" Canvas.Top=\"0\" Width=\"1080\" Height=\"36\" CornerRadius=\"10\" Background=\"#99152336\" Padding=\"16,6\">{}</Border>",
-        header_badge(s.mode, &summary)
-    ));
-
-    let bars: [(f64, &str, &str); 3] = [
-        (if package > 0.01 { (s.cpu_w / package).clamp(0.0, 1.0) } else { 0.0 }, "CPU", "#7098FF"),
-        (if package > 0.01 { (s.gpu_w / package).clamp(0.0, 1.0) } else { 0.0 }, "核显", "#FFB75C"),
-        (if package > 0.01 { (s.npu_w / package).clamp(0.0, 1.0) } else { 0.0 }, "NPU", "#CA9AFF"),
-    ];
-    let package_sub = format!("CPU {} · 核显 {} · NPU {} W", fmt(s.cpu_w, 1), fmt(s.gpu_w, 1), fmt(s.npu_w, 1));
-
-    match s.mode {
-        PowerMode::Discharging => {
-            // Source -> Bus -> two destinations (package + rest of system).
-            let total_t = 40.0;
-            let package_t = (package / total * total_t).clamp(6.0, total_t);
-            let other_t = (other / total * total_t).clamp(6.0, total_t);
-            xaml.push_str(&ribbon(224.0, 210.0, 420.0, 210.0, total_t, "#66FFAB5E", "#FFAB5E"));
-            xaml.push_str(&ribbon(620.0, 188.0, 800.0, 128.0, package_t, "#6665BEFF", "#65BEFF"));
-            xaml.push_str(&ribbon(620.0, 234.0, 800.0, 296.0, other_t, "#6688A3C4", "#88A3C4"));
-
-            xaml.push_str(&node(
-                24.0, 155.0, 200.0, 110.0, "#FFAB5E", "#66FFAB5E",
-                "电源来源 · 电池", &format!("−{} W", fmt(s.discharge_w, 1)), "整机功耗 · 电量计实测", "#FFAB5E",
-            ));
-            xaml.push_str(&node(
-                420.0, 155.0, 200.0, 110.0, "#65BEFF", "#6665BEFF",
-                "主机供电母线", &format!("{} W", fmt(s.discharge_w, 1)), "电池实际输出总功率", "#88D6FF",
-            ));
-            xaml.push_str(&node_rich(
-                800.0, 66.0, 256.0, 136.0, "#65BEFF", "#6665BEFF",
-                &format!("去向 1 · {}", pkg_label), &format!("{} W", fmt(package, 1)), &package_sub, "#88D6FF", Some(bars),
-            ));
-            let gpu_label = if est.dgpu_active { "NVIDIA 独显（唤醒）" } else { "NVIDIA 独显（休眠）" };
-            let gpu_value = if est.dgpu_measured { format!("实测 {} W", fmt(est.dgpu_w, 1)) } else { format!("≈{} W", fmt(est.dgpu_w, 1)) };
-            xaml.push_str(&node_breakdown(
-                800.0, 224.0, 256.0, 144.0, "#6688A3C4",
-                "去向 2 · 其余系统（估算分解）", &format!("{} W", fmt(other, 1)), "#E6EFFB",
-                &[
-                    ("显示面板".to_string(), format!("≈{} W", fmt(est.display_w, 1))),
-                    ("内存/SSD/网络/风扇等".to_string(), format!("≈{} W", fmt(est.platform_w, 1))),
-                    (gpu_label.to_string(), gpu_value),
-                ],
-            ));
-        }
-        PowerMode::Charging | PowerMode::PluggedIdle => {
-            let charge = s.charge_w;
-            let adapter_total = est.adapter_output_w.max(1.0);
-            let package_ref = package.max(0.0);
-            let charge_branch = est.charge_branch_w.max(0.0);
-            let rest_est = est.rest_w.max(0.0);
-            let band = 64.0;
-            let charge_t = if charge_branch > 0.05 { (charge_branch / adapter_total * band).max(6.0) } else { 0.0 };
-            let package_t = (package_ref / adapter_total * band).max(6.0);
-            let rest_t = (rest_est / adapter_total * band).max(6.0);
-            let total_t = (charge_t + package_t + rest_t).max(24.0);
-
-            // Incoming PD power (estimated) -> system bus.
-            xaml.push_str(&ribbon(244.0, 205.0, 412.0, 205.0, total_t, "#6656C8FF", "#56C8FF"));
-            // Bus -> destinations, stacked proportionally to estimated adapter output.
-            let mut cursor = 205.0 - total_t / 2.0;
-            if charge_t > 0.0 {
-                let sy = cursor + charge_t / 2.0;
-                xaml.push_str(&ribbon(620.0, sy, 800.0, 96.0, charge_t, "#6646E8B8", "#46E8B8"));
-                cursor += charge_t;
-            }
-            let sy = cursor + package_t / 2.0;
-            xaml.push_str(&ribbon(620.0, sy, 800.0, 238.0, package_t, "#6665BEFF", "#65BEFF"));
-            cursor += package_t;
-            let sy = cursor + rest_t / 2.0;
-            xaml.push_str(&ribbon(620.0, sy, 800.0, 392.0, rest_t, "#6688A3C4", "#88A3C4"));
-
-            xaml.push_str(&node(
-                24.0, 140.0, 220.0, 130.0, "#56C8FF", "#6656C8FF",
-                "电源来源 · PD 适配器", &format!("≈{} W", fmt(est.adapter_output_w, 1)),
-                &format!("输出估算 · 损耗≈{} W", fmt(est.charge_loss_w, 2)), "#88D6FF",
-            ));
-            xaml.push_str(&node(
-                412.0, 143.0, 208.0, 124.0, "#56C8FF", "#6656C8FF",
-                "主机负载（估算）", &format!("≈{} W", fmt(est.system_load_w, 1)),
-                "封装实测 + 其余硬件估算", "#88D6FF",
-            ));
-            xaml.push_str(&node(
-                800.0, 44.0, 256.0, 104.0, "#46E8B8", "#6646E8B8",
-                "去向 1 · 电池充电", &format!("+{} W", fmt(charge, 1)), "充入电池 · 电量计实测", "#7BF2D5",
-            ));
-            xaml.push_str(&node_rich(
-                800.0, 164.0, 256.0, 148.0, "#65BEFF", "#6665BEFF",
-                &format!("去向 2 · {}（实测）", pkg_label), &format!("{} W", fmt(package, 1)), &package_sub, "#88D6FF", Some(bars),
-            ));
-            let gpu_label = if est.dgpu_active { "NVIDIA 独显（唤醒）" } else { "NVIDIA 独显（休眠）" };
-            let gpu_value = if est.dgpu_measured { format!("实测 {} W", fmt(est.dgpu_w, 1)) } else { format!("≈{} W", fmt(est.dgpu_w, 1)) };
-            xaml.push_str(&node_breakdown(
-                800.0, 320.0, 256.0, 144.0, "#6688A3C4",
-                "去向 3 · 其余硬件估算", &format!("≈{} W", fmt(rest_est, 1)), "#E6EFFB",
-                &[
-                    ("显示面板".to_string(), format!("≈{} W", fmt(est.display_w, 1))),
-                    ("内存/SSD/网络/风扇等".to_string(), format!("≈{} W", fmt(est.platform_w, 1))),
-                    (gpu_label.to_string(), gpu_value),
-                ],
-            ));
-        }
-        PowerMode::Hybrid => {
-            let t = 36.0;
-            let package_t = (package / total * t).clamp(6.0, t);
-            let rest_t = ((s.discharge_w - package).max(0.0) / total * t).clamp(6.0, t);
-            xaml.push_str(&ribbon(224.0, 150.0, 420.0, 195.0, 18.0, "#6656C8FF", "#56C8FF"));
-            xaml.push_str(&ribbon(224.0, 270.0, 420.0, 225.0, 28.0, "#66FFAB5E", "#FFAB5E"));
-            xaml.push_str(&ribbon(620.0, 185.0, 800.0, 128.0, package_t, "#6665BEFF", "#65BEFF"));
-            xaml.push_str(&ribbon(620.0, 235.0, 800.0, 288.0, rest_t, "#6688A3C4", "#88A3C4"));
-
-            xaml.push_str(&node(
-                24.0, 96.0, 200.0, 104.0, "#56C8FF", "#6656C8FF",
-                "来源 A · PD 适配器", "输入未公开", "外接供电中", "#88D6FF",
-            ));
-            xaml.push_str(&node(
-                24.0, 220.0, 200.0, 104.0, "#FFAB5E", "#66FFAB5E",
-                "来源 B · 电池补电", &format!("{} W", fmt(s.discharge_w, 1)), "适配器不足时电池补充", "#FFAB5E",
-            ));
-            xaml.push_str(&node(
-                420.0, 150.0, 200.0, 110.0, "#FF8471", "#66FF8471",
-                "混合供电母线", &format!("{} W", fmt(s.discharge_w, 1)), "电池补电部分为整机实测", "#FFB3A6",
-            ));
-            xaml.push_str(&node_rich(
-                800.0, 66.0, 256.0, 136.0, "#65BEFF", "#6665BEFF",
-                &format!("去向 1 · {}", pkg_label), &format!("{} W", fmt(package, 1)), &package_sub, "#88D6FF", Some(bars),
-            ));
-            xaml.push_str(&node(
-                800.0, 224.0, 256.0, 106.0, "#88A3C4", "#6688A3C4",
-                "去向 2 · 其余系统", &format!("{} W", fmt(other, 1)), "屏幕 · 独显 · 内存 · 存储 · 主板（差值）", "#C6D7EC",
-            ));
-        }
-        PowerMode::Unknown => {
-            xaml.push_str(&node(
-                420.0, 145.0, 240.0, 110.0, "#6B84A0", "#666B84A0",
-                "正在初始化", "--", "等待电量计与能耗计数器", "#A4B7CF",
-            ));
-        }
-    }
-
-    xaml.push_str("</Canvas></Viewbox>");
-    xaml
 }

@@ -29,17 +29,20 @@ const TRAY_MESSAGE: u32 = WM_APP + 0x41;
 const TRAY_ID: u32 = 1;
 const CMD_SHOW: u32 = 100;
 const CMD_TOPMOST: u32 = 101;
-const CMD_EXIT: u32 = 102;
+const CMD_SOURCE: u32 = 102;
+const CMD_EXIT: u32 = 103;
 
 pub struct TrayCallbacks {
     pub on_show: Box<dyn Fn() + Send>,
     pub on_toggle_topmost: Box<dyn Fn() + Send>,
+    pub on_cycle_source: Box<dyn Fn() + Send>,
     pub on_exit: Box<dyn Fn() + Send>,
 }
 
 struct TrayState {
     callbacks: TrayCallbacks,
     topmost: bool,
+    source_label: String,
 }
 
 struct SendCell<T>(T);
@@ -93,7 +96,7 @@ pub struct TrayIcon {
 
 impl TrayIcon {
     pub fn new(hwnd: HWND, callbacks: TrayCallbacks) -> Result<Self> {
-        tray_state().0 = Some(TrayState { callbacks, topmost: false });
+        tray_state().0 = Some(TrayState { callbacks, topmost: false, source_label: "供电来源：自动（外接电源）".into() });
         unsafe {
             SetWindowSubclass(hwnd, Some(subclass_proc), 1, 0).ok()?;
         }
@@ -130,6 +133,12 @@ impl TrayIcon {
     pub fn set_topmost(&self, value: bool) {
         if let Some(state) = tray_state().0.as_mut() {
             state.topmost = value;
+        }
+    }
+
+    pub fn set_source_label(&self, label: String) {
+        if let Some(state) = tray_state().0.as_mut() {
+            state.source_label = label;
         }
     }
 }
@@ -175,6 +184,12 @@ pub fn set_tray_tooltip(text: &str) {
     }
 }
 
+pub fn set_tray_source_label(label: &str) {
+    if let Some(state) = tray_state().0.as_mut() {
+        state.source_label = label.to_string();
+    }
+}
+
 unsafe extern "system" fn subclass_proc(
     hwnd: HWND,
     msg: u32,
@@ -207,9 +222,13 @@ fn show_menu(hwnd: HWND) {
         if menu.is_err() { return; }
         let menu = menu.unwrap();
         let _ = AppendMenuW(menu, MF_STRING, CMD_SHOW as usize, windows_core::w!("显示主窗口"));
-        let checked = tray_state().0.as_ref().map(|s| s.topmost).unwrap_or(false);
+        let (checked, source_label) = tray_state().0.as_ref()
+            .map(|s| (s.topmost, s.source_label.clone()))
+            .unwrap_or((false, "供电来源：自动".into()));
         let flags = MF_STRING | if checked { MF_CHECKED } else { MENU_ITEM_FLAGS(0) };
         let _ = AppendMenuW(menu, flags, CMD_TOPMOST as usize, windows_core::w!("窗口置顶"));
+        let source_wide: Vec<u16> = source_label.encode_utf16().chain(std::iter::once(0)).collect();
+        let _ = AppendMenuW(menu, MF_STRING, CMD_SOURCE as usize, PCWSTR::from_raw(source_wide.as_ptr()));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT as usize, windows_core::w!("退出 Power Lens"));
 
@@ -233,6 +252,7 @@ fn show_menu(hwnd: HWND) {
             match command.0 as u32 {
                 CMD_SHOW => (state.callbacks.on_show)(),
                 CMD_TOPMOST => (state.callbacks.on_toggle_topmost)(),
+                CMD_SOURCE => (state.callbacks.on_cycle_source)(),
                 CMD_EXIT => (state.callbacks.on_exit)(),
                 _ => {}
             }
