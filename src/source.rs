@@ -1,15 +1,9 @@
-//! Charger source labeling.
-//!
-//! Windows desktop does not expose a public user-mode API for whether the
-//! current supply is a barrel AC adapter or USB-C Power Delivery (UCSI's
-//! user-mode test interface is disabled by default). Rather than falsely
-//! calling every AC supply "PD", Power Lens defaults to the neutral label
-//! "外接电源 / 原装适配器" and shows "USB-C PD" only when explicitly selected
-//! by the user (or when a positive PD signal is available in future).
-
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Mutex;
+//! Windows reports supply adequacy, not the physical connector.
+use windows::System::Power::{PowerManager, PowerSupplyStatus};
+use windows::Win32::UI::Accessibility::*;
+use windows::Win32::System::Com::*;
+use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+use windows_core::{w, PCWSTR};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChargerKind {
@@ -40,43 +34,65 @@ impl ChargerKind {
     }
 }
 
+
+fn classify(online: bool, status: Option<PowerSupplyStatus>, hint: &str) -> ChargerKind {
+    if !online { return ChargerKind::Auto; }
+    let hint = hint.to_ascii_lowercase();
+    if status == Some(PowerSupplyStatus::Inadequate)
+        || ["慢速充电", "充电缓慢", "缓慢充电", "慢速充電", "充電緩慢", "slow usb charger", "充电速度慢", "slow charger", "charging slowly", "slow charging"]
+            .iter().any(|word| hint.contains(word)) {
+        ChargerKind::UsbPd
+    } else if status == Some(PowerSupplyStatus::Adequate) {
+        ChargerKind::Barrel
+    } else {
+        ChargerKind::Auto
+    }
+}
+
+// Cache only the shell's battery icon. Rebind after Explorer restarts.
+#[derive(Default)]
 pub struct ChargerSource {
-    kind: Mutex<ChargerKind>,
-    path: Option<PathBuf>,
+    icon: Option<IUIAutomationElement>,
+    retry: u8,
 }
 
 impl ChargerSource {
-    pub fn new() -> Self {
-        let mut kind = ChargerKind::Auto;
-        let path = std::env::var_os("LOCALAPPDATA").map(|local| {
-            let dir = PathBuf::from(local).join("PowerLens");
-            let path = dir.join("charger_mode.txt");
-            if let Ok(text) = fs::read_to_string(&path) {
-                kind = match text.trim().to_ascii_lowercase().as_str() {
-                    "pd" | "usbpd" | "usb-c-pd" => ChargerKind::UsbPd,
-                    "barrel" | "ac" | "adapter" => ChargerKind::Barrel,
-                    _ => ChargerKind::Auto,
-                };
+    unsafe fn find_icon() -> windows_core::Result<Option<IUIAutomationElement>> {
+        let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+        let taskbar = automation.ElementFromHandle(FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null())?)?;
+        let condition = automation.CreatePropertyCondition(UIA_AutomationIdPropertyId,
+            &windows::Win32::System::Variant::VARIANT::from("SystemTrayIcon"))?;
+        let icons = taskbar.FindAll(TreeScope_Descendants, &condition)?;
+        for i in 0..icons.Length()? {
+            let icon = icons.GetElement(i)?;
+            let name = icon.CurrentName()?.to_string().to_ascii_lowercase();
+            if name.contains("电池") || name.contains("battery") || name.starts_with("电源 ") {
+                return Ok(Some(icon));
             }
-            let _ = fs::create_dir_all(&dir);
-            path
-        });
-        Self { kind: Mutex::new(kind), path }
-    }
-
-    pub fn get(&self) -> ChargerKind {
-        *self.kind.lock().unwrap()
-    }
-
-    pub fn set(&self, kind: ChargerKind) {
-        *self.kind.lock().unwrap() = kind;
-        if let Some(path) = &self.path {
-            let value = match kind {
-                ChargerKind::UsbPd => "usb-c-pd",
-                ChargerKind::Barrel => "barrel",
-                ChargerKind::Auto => "auto",
-            };
-            let _ = fs::write(path, value);
         }
+        Ok(None)
     }
+
+    pub fn detect(&mut self, online: bool) -> ChargerKind {
+        if !online { self.retry = 0; return ChargerKind::Auto; }
+        let status = PowerManager::PowerSupplyStatus().ok();
+        if self.icon.is_none() && self.retry == 0 {
+            self.icon = unsafe { Self::find_icon() }.ok().flatten();
+            self.retry = 15;
+        }
+        self.retry = self.retry.saturating_sub(1);
+        let hint = self.icon.as_ref().and_then(|i| unsafe { i.CurrentName().ok() });
+        if hint.is_none() { self.icon = None; }
+        classify(online, status, &hint.unwrap_or_default().to_string())
+    }
+}
+
+#[test]
+fn source_transitions() {
+    let ok = Some(PowerSupplyStatus::Adequate);
+    assert_eq!(classify(true, ok, "慢速充电器"), ChargerKind::UsbPd);
+    assert_eq!(classify(true, Some(PowerSupplyStatus::Inadequate), ""), ChargerKind::UsbPd);
+    assert_eq!(classify(false, ok, "Slow charger"), ChargerKind::Auto);
+    assert_eq!(classify(true, ok, "已充满"), ChargerKind::Barrel);
+    assert_eq!(classify(true, None, ""), ChargerKind::Auto);
 }

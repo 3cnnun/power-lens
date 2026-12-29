@@ -137,10 +137,10 @@ pub struct PowerSampler {
 }
 
 impl PowerSampler {
-    pub fn start(source: Arc<ChargerSource>) -> Self {
+    pub fn start() -> Self {
         let latest = Arc::new(Mutex::new(PowerSnapshot::default()));
         let shared = Arc::clone(&latest);
-        thread::spawn(move || worker_loop(shared, source));
+        thread::spawn(move || worker_loop(shared));
         Self { latest }
     }
 
@@ -313,9 +313,10 @@ fn sum_core_channels(raw: &HashMap<String, f64>) -> Option<f64> {
     if count > 0 { Some(total) } else { None }
 }
 
-fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>, source: Arc<ChargerSource>) {
+fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
 
+    let mut source = ChargerSource::default();
     let battery_svc = connect_wmi("root\\WMI");
     let cim_svc = connect_wmi("root\\CIMV2");
     let battery_ioctl = BatteryDevice::connect();
@@ -360,7 +361,7 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>, source: Arc<ChargerSource>) {
         let started = Instant::now();
         let mut errors: Vec<String> = Vec::new();
         let mut next = PowerSnapshot::default();
-        next.charger = source.get();
+
 
         if iteration % 8 == 0 {
             if let Ok(svc) = &battery_svc {
@@ -425,7 +426,7 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>, source: Arc<ChargerSource>) {
         }
 
         if let Some((charge_mw, discharge_mw, voltage_mv, remaining_mwh, online, charging_flag, discharging_flag)) = battery_row {
-            let dt = last_battery_tick.map(|t| started.duration_since(t)).unwrap_or(Duration::from_millis(500));
+            let dt = last_battery_tick.map(|t| started.duration_since(t)).unwrap_or(Duration::from_secs(1));
             last_battery_tick = Some(started);
             let alpha = adaptive_alpha(dt, 0.35);
             let raw_charge = (charge_mw / 1000.0).max(0.0);
@@ -448,6 +449,7 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>, source: Arc<ChargerSource>) {
             }
             next.battery_available = true;
             next.power_online = online;
+            next.charger = source.detect(online || charging_flag);
             next.charging = charging_flag;
             next.discharging = discharging_flag;
             next.charge_w = smoothed_charge;
@@ -558,7 +560,7 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>, source: Arc<ChargerSource>) {
         let npu = raw.get("NPU Power").copied();
         let system = raw.get("System Power").copied();
         if let Some(raw_package) = package {
-            let dt = last_chip_tick.map(|t| started.duration_since(t)).unwrap_or(Duration::from_millis(500));
+            let dt = last_chip_tick.map(|t| started.duration_since(t)).unwrap_or(Duration::from_secs(1));
             last_chip_tick = Some(started);
             let alpha = adaptive_alpha(dt, 0.25);
             if !have_chip {
@@ -603,7 +605,7 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>, source: Arc<ChargerSource>) {
             *latest.lock().unwrap() = fallback;
         }
 
-        let interval = Duration::from_millis(500);
+        let interval = Duration::from_secs(1);
         let elapsed = started.elapsed();
         if elapsed < interval {
             thread::sleep(interval - elapsed);

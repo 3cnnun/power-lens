@@ -22,7 +22,7 @@ use naui_winui3::Microsoft::UI::Xaml::{
 };
 use naui_winui3::{init_apartment, ApartmentType, IWindowNative};
 use sampler::{PowerMode, PowerSampler, PowerSnapshot};
-use source::{ChargerKind, ChargerSource};
+use source::ChargerKind;
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::RectInt32;
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
@@ -54,7 +54,7 @@ fn format_tray(s: &PowerSnapshot) -> String {
             if s.charger.is_pd() { "PD " } else { "" }, s.charge_w, pkg, s.package_w, s.battery_percent
         ),
         PowerMode::Hybrid => format!(
-            "外接供电 · 电池补电 {:.1} W · 电量 {:.0}%",
+            "{src}供电 · 电池补电 {:.1} W · 电量 {:.0}%",
             s.discharge_w, s.battery_percent
         ),
         _ => format!(
@@ -86,7 +86,6 @@ fn compute_window_rect() -> RectInt32 {
 pub(crate) fn run_window(
     instance: Arc<tray::SingleInstance>,
     sampler: Arc<PowerSampler>,
-    source: Arc<ChargerSource>,
 ) -> Result<()> {
     debug_log("run_window enter");
     let app = Application::Current()?;
@@ -151,12 +150,11 @@ pub(crate) fn run_window(
         let q_show = queue.clone();
         let q_top = queue.clone();
         let q_exit = queue.clone();
-        let q_source = queue.clone();
+        let q_settings = queue.clone();
         let hraw = hwnd.0 as isize;
         let pin = handles.pin_button.clone();
         let win_exit = window.clone();
-        let source_for_menu = Arc::clone(&source);
-        let tray_label_initial = source_label(source_for_menu.get());
+        let settings = handles.settings.clone();
         let tray = tray::TrayIcon::new(
             hwnd,
             tray::TrayCallbacks {
@@ -183,18 +181,11 @@ pub(crate) fn run_window(
                         Ok(())
                     }));
                 }),
-                on_cycle_source: Box::new(move || {
-                    let q = q_source.clone();
-                    let src = Arc::clone(&source_for_menu);
-                    let _ = q.TryEnqueue(&DispatcherQueueHandler::new(move || {
-                        let next = match src.get() {
-                            ChargerKind::Auto => ChargerKind::UsbPd,
-                            ChargerKind::UsbPd => ChargerKind::Barrel,
-                            ChargerKind::Barrel => ChargerKind::Auto,
-                        };
-                        src.set(next);
-                        tray::set_tray_source_label(&source_label(next));
-                        Ok(())
+                on_settings: Box::new(move || {
+                    let page = settings.clone();
+                    let _ = q_settings.TryEnqueue(&DispatcherQueueHandler::new(move || {
+                        tray::show_and_restore(windows::Win32::Foundation::HWND(hraw as *mut _));
+                        page.SetVisibility(naui_winui3::Microsoft::UI::Xaml::Visibility::Visible)
                     }));
                 }),
                 on_exit: Box::new(move || {
@@ -207,8 +198,6 @@ pub(crate) fn run_window(
                 }),
             },
         )?;
-        tray.set_topmost(false);
-        tray.set_source_label(tray_label_initial);
         // Keep the tray object alive for the window's lifetime by leaking into a static slot
         // only once; Drop runs when the process exits.
         std::mem::forget(tray);
@@ -233,7 +222,7 @@ pub(crate) fn run_window(
     }
 
     let timer = queue.CreateTimer()?;
-    timer.SetInterval(TimeSpan { Duration: 250 * 10_000 })?;
+    timer.SetInterval(TimeSpan { Duration: 1_000 * 10_000 })?;
     let timer_raw = hwnd.0 as isize;
     timer.Tick(&TypedEventHandler::new(move |_timer, _args| {
         let snap = sampler.snapshot();
@@ -242,7 +231,8 @@ pub(crate) fn run_window(
         if tray::is_visible(windows::Win32::Foundation::HWND(timer_raw as *mut core::ffi::c_void)) {
             let live = snap.samples > 0 && snap.timestamp.elapsed() < Duration::from_secs(3);
             handles.update(&snap, live);
-            tray::set_tray_source_label(&source_label(snap.charger));
+        } else {
+            handles.stop_motion();
         }
         Ok(())
     }))?;
@@ -251,14 +241,6 @@ pub(crate) fn run_window(
 
     window.Activate()?;
     Ok(())
-}
-
-fn source_label(kind: ChargerKind) -> String {
-    format!("供电来源：{}（点击切换）", match kind {
-        ChargerKind::Auto => "自动·外接电源",
-        ChargerKind::UsbPd => "USB-C PD",
-        ChargerKind::Barrel => "原装适配器",
-    })
 }
 
 pub(crate) fn chrono_local_hhmmss() -> String {
@@ -288,13 +270,12 @@ fn main() -> Result<()> {
         return Err(e);
     }
     debug_log("apartment initialized");
-    let source = Arc::new(ChargerSource::new());
-    let sampler = Arc::new(PowerSampler::start(Arc::clone(&source)));
+    let sampler = Arc::new(PowerSampler::start());
 
     debug_log("main: starting application");
     let result = Application::Start(&ApplicationInitializationCallback::new(move |_args| {
         debug_log("callback: composing application");
-        match app::compose(Arc::clone(&instance), Arc::clone(&sampler), Arc::clone(&source)) {
+        match app::compose(Arc::clone(&instance), Arc::clone(&sampler)) {
             Ok(application) => {
                 // The composed Application must stay alive for the lifetime of the process.
                 std::mem::forget(application);

@@ -19,13 +19,11 @@ use windows_core::{
 
 use crate::sampler::PowerSampler;
 use crate::tray::SingleInstance;
-use crate::source::ChargerSource;
 
 pub struct PowerApp {
     provider: XamlControlsXamlMetaDataProvider,
     instance: Arc<SingleInstance>,
     sampler: Arc<PowerSampler>,
-    source: Arc<ChargerSource>,
 }
 
 impl IApplicationOverrides_Impl for PowerAppImpl {
@@ -39,7 +37,6 @@ impl IApplicationOverrides_Impl for PowerAppImpl {
         if let Err(error) = crate::run_window(
             Arc::clone(&self.this.instance),
             Arc::clone(&self.this.sampler),
-            Arc::clone(&self.this.source),
         ) {
             crate::debug_log(&format!("run_window failed: {error:?}"));
         }
@@ -200,9 +197,8 @@ impl ChildClass for PowerApp {
 pub fn compose(
     instance: Arc<SingleInstance>,
     sampler: Arc<PowerSampler>,
-    source: Arc<ChargerSource>,
 ) -> windows_core::Result<Application> {
     XamlControlsXamlMetaDataProvider::Initialize()?;
     let provider = XamlControlsXamlMetaDataProvider::new()?;
-    Compose::compose(PowerApp { provider, instance, sampler, source })
+    Compose::compose(PowerApp { provider, instance, sampler })
 }

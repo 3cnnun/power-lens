@@ -1,6 +1,6 @@
 [package]
 name = "power-lens-rust"
-version = "3.1.0"
+version = "3.2.0"
 edition = "2021"
 build = "build.rs"
 description = "Native Rust + WinUI 3 real-time laptop power-flow monitor"
@@ -18,7 +18,7 @@ path = "src/main.rs"
 naui-winui3 = "0.21.0"
 windows-core = "0.62"
 windows = { version = "0.62", features = [
-  "Foundation",
+  "Foundation", "System_Power", "Win32_UI_Accessibility",
   "Foundation_Collections",
   "Graphics",
   "Win32_Foundation",

@@ -1,0 +1,185 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      RequestedTheme="Dark">
+  <Grid.Background>
+    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+      <GradientStop Color="#FF0E1829" Offset="0" />
+      <GradientStop Color="#FF080F1C" Offset="1" />
+    </LinearGradientBrush>
+  </Grid.Background>
+  <Grid.RowDefinitions>
+    <RowDefinition Height="54" />
+    <RowDefinition Height="*" />
+    <RowDefinition Height="48" />
+  </Grid.RowDefinitions>
+
+  <Grid x:Name="DragRegion" Grid.Row="0" Margin="24,0,312,0" Background="Transparent">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="Auto" />
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="Auto" />
+      <ColumnDefinition Width="Auto" />
+    </Grid.ColumnDefinitions>
+    <Image Grid.Column="0" Source="Assets/AppIcon.png" Width="34" Height="34" VerticalAlignment="Center" Margin="0,0,12,0" />
+    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+      <TextBlock Text="Power Lens" FontFamily="Segoe UI Variable Display" FontSize="21" FontWeight="SemiBold" Foreground="#F0F7FF" />
+      <TextBlock Text="实时功率流向" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#95AAC2" Margin="0,-3,0,0" />
+    </StackPanel>
+    <Border x:Name="StatusPill" Grid.Column="2" CornerRadius="15" Padding="13,6" Margin="0,0,10,0"
+            Background="#1A46E8B8" BorderBrush="#6646E8B8" BorderThickness="1" VerticalAlignment="Center">
+      <StackPanel Orientation="Horizontal" Spacing="7">
+        <Border x:Name="StatusDot" Width="7" Height="7" CornerRadius="4" Background="#46E8B8" VerticalAlignment="Center" />
+        <TextBlock x:Name="StatusText" Text="正在读取电量计" FontFamily="Microsoft YaHei UI" FontSize="12.5" Foreground="#7BF2D5" />
+      </StackPanel>
+    </Border>
+  </Grid>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,150,0" VerticalAlignment="Center" Spacing="8">
+    <ToggleButton x:Name="PinButton" Content="置顶" />
+    <Button x:Name="OpenSettings" Content="设置" />
+  </StackPanel>
+
+  <Border Grid.Row="1" Margin="22,0,22,10" x:Name="Surface" Background="#122239" BorderBrush="#2A405B"
+           BorderThickness="1" CornerRadius="20" Padding="18,14">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollMode="Auto" HorizontalScrollMode="Disabled">
+      <Grid x:Name="FlowRoot" MinHeight="360">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <Border Grid.Row="0" CornerRadius="10" Background="#99152336" Padding="14,7" Margin="0,0,0,12">
+        <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+          <Border x:Name="BadgeDot" Width="8" Height="8" CornerRadius="4" Background="#46E8B8" VerticalAlignment="Center" />
+          <TextBlock x:Name="BadgeText" Text="正在初始化" FontFamily="Microsoft YaHei UI" FontSize="13"
+                     Foreground="#A4B7CF" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <Grid Grid.Row="1" ColumnSpacing="0">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="1.25*" MinWidth="190" />
+          <ColumnDefinition Width="1.7*" MinWidth="210" />
+          <ColumnDefinition Width="1.55*" MinWidth="240" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Source node -->
+        <Border x:Name="SourceCard" Grid.Column="0" CornerRadius="14" Background="#F3132136"
+                BorderBrush="#6656C8FF" BorderThickness="1.2" Padding="16,12" VerticalAlignment="Center">
+          <StackPanel>
+            <TextBlock x:Name="SourceTitle" Text="电源来源" FontFamily="Microsoft YaHei UI" FontSize="12.5" Foreground="#A4B7CF" TextWrapping="Wrap" />
+            <TextBlock x:Name="SourceValue" Text="--" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" FontSize="27" Foreground="#88D6FF" Margin="0,3,0,0" TextWrapping="Wrap" />
+            <TextBlock x:Name="SourceSub" Text="" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#8AA3BE" Margin="0,4,0,0" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+
+        <Grid Grid.Column="1" Height="360" VerticalAlignment="Center">
+          <Viewbox Stretch="Fill">
+            <Canvas Width="320" Height="360">
+              <Path Data="M0,180 H320 M80,180 C160,180 125,62 220,62 H320 M80,180 C160,180 125,282 220,282 H320" Stroke="#243C54" StrokeThickness="6"/>
+              <Path x:Name="RibbonInput" Data="M0,180 H98" Stroke="#54B9FF" StrokeThickness="8"/>
+              <Path x:Name="RibbonCharge" Data="M86,180 C160,180 125,62 220,62 H320" Stroke="#2CCE96" StrokeThickness="8"/>
+              <Path x:Name="RibbonRest" Data="M86,180 C160,180 125,282 220,282 H320" Stroke="#428BDC" StrokeThickness="6"/>
+              <Path x:Name="RibbonPackage" Data="M86,180 H320" Stroke="#62C6FF" StrokeThickness="8"/>
+              <Ellipse Canvas.Left="77" Canvas.Top="171" Width="18" Height="18" Fill="#C9EFFF" Stroke="#3479AB" StrokeThickness="4"/>
+              <Path x:Name="BatteryInput" Data="M0,180 H86" Stroke="#2CCE96" StrokeThickness="8"/>
+              <Canvas x:Name="Particles" Visibility="Collapsed">
+                <Ellipse x:Name="Dot0" Width="5" Height="5" Fill="#EAFFF8"/>
+                <Ellipse x:Name="Dot1" Width="5" Height="5" Fill="#EAFFF8"/>
+                <Ellipse x:Name="Dot2" Width="5" Height="5" Fill="#EAFFF8"/>
+                <Ellipse x:Name="Dot3" Width="5" Height="5" Fill="#EAFFF8"/>
+              </Canvas>
+            </Canvas>
+          </Viewbox>
+          <Border x:Name="BusCard" VerticalAlignment="Top" HorizontalAlignment="Left" MaxWidth="150" CornerRadius="14" Background="Transparent"
+                  BorderBrush="#6656C8FF" BorderThickness="0" Padding="8,6">
+            <StackPanel>
+              <TextBlock x:Name="BusTitle" Text="主机负载" FontFamily="Microsoft YaHei UI" FontSize="12.2" Foreground="#A4B7CF" TextWrapping="Wrap" />
+              <TextBlock x:Name="BusValue" Text="--" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" FontSize="25" Foreground="#88D6FF" Margin="0,2,0,0" TextWrapping="Wrap" />
+              <TextBlock x:Name="BusSub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#8AA3BE" Margin="0,2,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </Grid>
+        <!-- Destinations -->
+        <StackPanel Grid.Column="2" Spacing="10" VerticalAlignment="Center">
+          <Border x:Name="Dest1Card" CornerRadius="14" Background="#F3132136" BorderBrush="#6646E8B8"
+                  BorderThickness="1.2" Padding="15,11">
+            <StackPanel>
+              <TextBlock x:Name="Dest1Title" Text="去向 1" FontFamily="Microsoft YaHei UI" FontSize="12.2" Foreground="#A4B7CF" TextWrapping="Wrap" />
+              <TextBlock x:Name="Dest1Value" Text="--" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" FontSize="26" Foreground="#7BF2D5" Margin="0,2,0,0" TextWrapping="Wrap" />
+              <Border Height="4" Background="#31435A" Margin="0,4"><Border x:Name="Meter1" HorizontalAlignment="Left" Background="#34DAA6" CornerRadius="2"/></Border>
+              <TextBlock x:Name="Dest1Sub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#8AA3BE" Margin="0,3,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Border x:Name="Dest2Card" CornerRadius="14" Background="#F3132136" BorderBrush="#6665BEFF"
+                  BorderThickness="1.2" Padding="15,11">
+            <StackPanel>
+              <TextBlock x:Name="Dest2Title" Text="去向 2" FontFamily="Microsoft YaHei UI" FontSize="12.2" Foreground="#A4B7CF" TextWrapping="Wrap" />
+              <TextBlock x:Name="Dest2Value" Text="--" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" FontSize="26" Foreground="#88D6FF" Margin="0,2,0,0" TextWrapping="Wrap" />
+              <Border Height="4" Background="#31435A" Margin="0,4"><Border x:Name="Meter2" HorizontalAlignment="Left" Background="#62C6FF" CornerRadius="2"/></Border>
+              <TextBlock x:Name="Dest2Sub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#8AA3BE" Margin="0,3,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Border x:Name="Dest3Card" CornerRadius="14" Background="#F3132136" BorderBrush="#6688A3C4"
+                  BorderThickness="1.2" Padding="15,11">
+            <StackPanel>
+              <TextBlock x:Name="Dest3Title" Text="去向 3" FontFamily="Microsoft YaHei UI" FontSize="12.2" Foreground="#A4B7CF" TextWrapping="Wrap" />
+              <TextBlock x:Name="Dest3Value" Text="--" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" FontSize="26" Foreground="#E6EFFB" Margin="0,2,0,0" TextWrapping="Wrap" />
+              <Border Height="4" Background="#31435A" Margin="0,4"><Border x:Name="Meter3" HorizontalAlignment="Left" Background="#428BDC" CornerRadius="2"/></Border>
+              <Grid Margin="0,5,0,0" ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="显示面板" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#9FB4CD" />
+                <TextBlock x:Name="RowDisplay" Text="--" FontFamily="Bahnschrift SemiBold" FontSize="11" Foreground="#D7E4F3" Grid.Column="1" />
+              </Grid>
+              <Grid Margin="0,3,0,0" ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="内存/SSD/网络/风扇等" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#9FB4CD" />
+                <TextBlock x:Name="RowPlatform" Text="--" FontFamily="Bahnschrift SemiBold" FontSize="11" Foreground="#D7E4F3" Grid.Column="1" />
+              </Grid>
+              <Grid Margin="0,3,0,0" ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="RowDgpuLabel" Text="NVIDIA 独显" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#9FB4CD" />
+                <TextBlock x:Name="RowDgpu" Text="--" FontFamily="Bahnschrift SemiBold" FontSize="11" Foreground="#D7E4F3" Grid.Column="1" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
+      </Grid>
+    </ScrollViewer>
+  </Border>
+
+  <Grid Grid.Row="2" Margin="28,0,28,8">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,0,3">
+      <Border x:Name="FooterDot" Width="5.5" Height="5.5" CornerRadius="3" Background="#65BEFF" VerticalAlignment="Center" />
+      <TextBlock x:Name="FooterLiveText" Text="正在连接传感器…" FontFamily="Microsoft YaHei UI" FontSize="11.6" Foreground="#A4B7CF" />
+    </StackPanel>
+    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="22" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,3">
+      <TextBlock x:Name="FooterBatteryText" Text="" FontFamily="Microsoft YaHei UI" FontSize="11.6" Foreground="#A4B7CF" />
+      <TextBlock x:Name="FooterUpdatedText" Text="" FontFamily="Microsoft YaHei UI" FontSize="11.6" Foreground="#95AAC2" />
+    </StackPanel>
+    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="18">
+      <TextBlock Text="≈ 表示估算值"
+                 FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#95AAC2" />
+      <TextBlock x:Name="FooterHealthText" Text="" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#A4B7CF" HorizontalAlignment="Right" />
+    </StackPanel>
+  </Grid>
+  <Grid x:Name="Settings" Grid.Row="1" Grid.RowSpan="2" Background="#101D30" Visibility="Collapsed">
+    <StackPanel Width="520" Spacing="16" VerticalAlignment="Center">
+      <TextBlock Text="界面设置" FontSize="26" FontWeight="SemiBold"/>
+      <TextBlock Text="背景配色"/>
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <Button x:Name="Ocean" Content="深海蓝" Background="#20426B"/>
+        <Button x:Name="Pine" Content="松石绿" Background="#19524A"/>
+        <Button x:Name="Slate" Content="石墨灰" Background="#454650"/>
+      </StackPanel>
+      <ToggleSwitch x:Name="Motion" Header="电池电流粒子" IsOn="True" OnContent="开启" OffContent="关闭"/>
+      <TextBlock TextWrapping="Wrap" Foreground="#B4CBE0" Text="每秒采样一次。系统提示慢速充电或供电不足时推断为 USB-C PD，供电充足时推断为原装适配器。实际接口可能不同。"/>
+      <Button x:Name="CloseSettings" Content="返回监控" />
+    </StackPanel>
+  </Grid>
+</Grid>
