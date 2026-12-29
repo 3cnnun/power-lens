@@ -49,11 +49,14 @@ fn classify(online: bool, status: Option<PowerSupplyStatus>, hint: &str) -> Char
     }
 }
 
-// Cache only the shell's battery icon. Rebind after Explorer restarts.
+// Cache only the shell's battery icon and last result to avoid 1 Hz UIA IPC.
 #[derive(Default)]
 pub struct ChargerSource {
     icon: Option<IUIAutomationElement>,
     retry: u8,
+    poll_cooldown: u8,
+    last_online: bool,
+    last_kind: Option<ChargerKind>,
 }
 
 impl ChargerSource {
@@ -74,16 +77,41 @@ impl ChargerSource {
     }
 
     pub fn detect(&mut self, online: bool) -> ChargerKind {
-        if !online { self.retry = 0; return ChargerKind::Auto; }
+        if !online {
+            self.retry = 0;
+            self.poll_cooldown = 0;
+            self.last_online = false;
+            self.last_kind = Some(ChargerKind::Auto);
+            return ChargerKind::Auto;
+        }
+        // Only run cross-process UIA query on plug-in transitions or every 15 ticks.
+        if self.last_online && self.poll_cooldown > 0 {
+            self.poll_cooldown -= 1;
+            if let Some(kind) = self.last_kind {
+                return kind;
+            }
+        }
+        self.last_online = true;
+        self.poll_cooldown = 15;
         let status = PowerManager::PowerSupplyStatus().ok();
         if self.icon.is_none() && self.retry == 0 {
             self.icon = unsafe { Self::find_icon() }.ok().flatten();
-            self.retry = 15;
+            self.retry = 4;
         }
         self.retry = self.retry.saturating_sub(1);
         let hint = self.icon.as_ref().and_then(|i| unsafe { i.CurrentName().ok() });
         if hint.is_none() { self.icon = None; }
-        classify(online, status, &hint.unwrap_or_default().to_string())
+        let kind = classify(online, status, &hint.unwrap_or_default().to_string());
+        self.last_kind = Some(kind);
+        kind
+    }
+
+    pub fn cached(&self, online: bool) -> ChargerKind {
+        if !online {
+            ChargerKind::Auto
+        } else {
+            self.last_kind.unwrap_or(ChargerKind::Auto)
+        }
     }
 }
 

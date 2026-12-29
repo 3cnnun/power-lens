@@ -1,46 +1,44 @@
 use std::ffi::c_void;
 use std::sync::Mutex;
 
-use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, POINT, WAIT_EVENT, WPARAM};
+use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, WAIT_EVENT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::System::Threading::{
     CreateEventW, CreateMutexW, GetCurrentProcess, OpenEventW, SetEvent, WaitForSingleObject,
-    MUTEX_ALL_ACCESS,
+    INFINITE, MUTEX_ALL_ACCESS,
+};
+use windows::Win32::UI::HiDpi::{
+    GetProcessDpiAwareness, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT,
 };
 use windows::Win32::UI::Shell::{
     DefSubclassProc, ExtractIconExW, RemoveWindowSubclass, SetWindowSubclass, Shell_NotifyIconW,
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, GetWindowLongPtrW,
-    PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, TrackPopupMenu, GWL_EXSTYLE,
-    HWND_NOTOPMOST, HWND_TOPMOST, MENU_ITEM_FLAGS, MF_CHECKED, MF_SEPARATOR, MF_STRING, SW_SHOW,
-    SW_RESTORE,
-    MINMAXINFO, IsIconic, MF_POPUP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, TPM_BOTTOMALIGN,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_NULL,
-    WM_RBUTTONUP, WM_GETMINMAXINFO, WS_EX_TOPMOST,
+    DestroyIcon, GetWindowLongPtrW, IsIconic, IsWindowVisible, SetForegroundWindow, SetWindowPos,
+    ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, MINMAXINFO, SIZE_MINIMIZED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_RESTORE, SW_SHOW, WM_APP, WM_CONTEXTMENU,
+    WM_GETMINMAXINFO, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WM_SHOWWINDOW, WM_SIZE,
+    WS_EX_TOPMOST,
 };
-use windows::Win32::UI::HiDpi::{
-    GetProcessDpiAwareness, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT,
-};
-use windows_core::{Result, PCWSTR};
+use windows_core::{PCWSTR, Result};
 
 const TRAY_MESSAGE: u32 = WM_APP + 0x41;
 const TRAY_ID: u32 = 1;
-const CMD_SHOW: u32 = 100;
-const CMD_TOPMOST: u32 = 101;
-const CMD_SETTINGS: u32 = 102;
-const CMD_EXIT: u32 = 103;
 
 pub struct TrayCallbacks {
-    pub on_show: Box<dyn Fn() + Send>,
-    pub on_toggle_topmost: Box<dyn Fn() + Send>,
-    pub on_settings: Box<dyn Fn() + Send>,
-    pub on_exit: Box<dyn Fn() + Send>,
+    pub on_toggle_flyout: Box<dyn Fn() + Send>,
+    pub on_show_main: Box<dyn Fn() + Send>,
+    pub on_visibility_changed: Box<dyn Fn(bool) + Send>,
 }
 
 struct TrayState {
     callbacks: TrayCallbacks,
+}
+
+struct TrayTipCache {
+    data: Option<NOTIFYICONDATAW>,
+    last_tip: String,
 }
 
 struct SendCell<T>(T);
@@ -48,7 +46,10 @@ unsafe impl<T> Send for SendCell<T> {}
 unsafe impl<T> Sync for SendCell<T> {}
 
 static TRAY_STATE: Mutex<SendCell<Option<TrayState>>> = Mutex::new(SendCell(None));
-static TRAY_DATA: Mutex<SendCell<Option<NOTIFYICONDATAW>>> = Mutex::new(SendCell(None));
+static TRAY_DATA: Mutex<SendCell<TrayTipCache>> = Mutex::new(SendCell(TrayTipCache {
+    data: None,
+    last_tip: String::new(),
+}));
 
 fn tray_state() -> std::sync::MutexGuard<'static, SendCell<Option<TrayState>>> {
     TRAY_STATE.lock().unwrap()
@@ -80,8 +81,9 @@ impl SingleInstance {
         }
     }
 
+    /// Sleeps with zero CPU wakeups until another PowerLens launch signals the event.
     pub fn wait_for_show(&self) -> bool {
-        unsafe { WaitForSingleObject(self.show_event, 350) == WAIT_EVENT(0) }
+        unsafe { WaitForSingleObject(self.show_event, INFINITE) == WAIT_EVENT(0) }
     }
 }
 
@@ -120,22 +122,25 @@ impl TrayIcon {
         data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         data.uCallbackMessage = TRAY_MESSAGE;
         data.hIcon = icon;
-        set_tooltip_raw(&mut data, "Power Lens · 正在读取功耗");
+        let initial_tip = "Power Lens · 正在读取功耗";
+        set_tooltip_raw(&mut data, initial_tip);
         let added = unsafe { Shell_NotifyIconW(NIM_ADD, &data).as_bool() };
         if added {
-            TRAY_DATA.lock().unwrap().0 = Some(data);
+            let mut cache = TRAY_DATA.lock().unwrap();
+            cache.0.data = Some(data);
+            cache.0.last_tip = initial_tip.to_string();
         }
         Ok(Self { hwnd, data, icon, added })
     }
-
-
 }
 
 impl Drop for TrayIcon {
     fn drop(&mut self) {
         if self.added {
             unsafe { let _ = Shell_NotifyIconW(NIM_DELETE, &self.data); }
-            TRAY_DATA.lock().unwrap().0 = None;
+            let mut cache = TRAY_DATA.lock().unwrap();
+            cache.0.data = None;
+            cache.0.last_tip.clear();
         }
         unsafe {
             let _ = RemoveWindowSubclass(self.hwnd, Some(subclass_proc), 1);
@@ -144,6 +149,13 @@ impl Drop for TrayIcon {
             }
         }
         tray_state().0 = None;
+    }
+}
+
+pub fn remove_tray_icon() {
+    let mut cache = TRAY_DATA.lock().unwrap();
+    if let Some(data) = cache.0.data.take() {
+        unsafe { let _ = Shell_NotifyIconW(NIM_DELETE, &data); }
     }
 }
 
@@ -165,10 +177,15 @@ fn set_tooltip_raw(data: &mut NOTIFYICONDATAW, text: &str) {
 
 pub fn set_tray_tooltip(text: &str) {
     let mut guard = TRAY_DATA.lock().unwrap();
-    if let Some(data) = guard.0.as_mut() {
+    if guard.0.last_tip == text {
+        return;
+    }
+    if let Some(data) = guard.0.data.as_mut() {
         set_tooltip_raw(data, text);
         data.uFlags = NIF_TIP;
         unsafe { let _ = Shell_NotifyIconW(NIM_MODIFY, data); }
+        guard.0.last_tip.clear();
+        guard.0.last_tip.push_str(text);
     }
 }
 
@@ -184,66 +201,35 @@ unsafe extern "system" fn subclass_proc(
         let mouse = (lparam.0 as u32) & 0xFFFF;
         if mouse == WM_LBUTTONDBLCLK {
             if let Some(state) = tray_state().0.as_ref() {
-                (state.callbacks.on_show)();
+                (state.callbacks.on_show_main)();
             }
-        } else if mouse == WM_RBUTTONUP || mouse == WM_CONTEXTMENU {
-            show_menu(hwnd);
+        } else if mouse == WM_LBUTTONUP || mouse == WM_RBUTTONUP || mouse == WM_CONTEXTMENU {
+            if let Some(state) = tray_state().0.as_ref() {
+                (state.callbacks.on_toggle_flyout)();
+            }
         }
         return LRESULT(0);
     }
-    if msg == WM_GETMINMAXINFO && lparam.0 != 0 {
+    if msg == WM_SIZE {
+        let minimized = wparam.0 as u32 == SIZE_MINIMIZED;
+        let visible = !minimized && IsWindowVisible(hwnd).as_bool();
+        if let Some(state) = tray_state().0.as_ref() {
+            (state.callbacks.on_visibility_changed)(visible);
+        }
+    } else if msg == WM_SHOWWINDOW {
+        let shown = wparam.0 != 0 && !IsIconic(hwnd).as_bool();
+        if let Some(state) = tray_state().0.as_ref() {
+            (state.callbacks.on_visibility_changed)(shown);
+        }
+    } else if msg == WM_GETMINMAXINFO && lparam.0 != 0 {
         let result = DefSubclassProc(hwnd, msg, wparam, lparam);
         let info = &mut *(lparam.0 as *mut MINMAXINFO);
         let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd).max(96) as i32;
-        info.ptMinTrackSize.x = (820 * dpi / 96).min(info.ptMaxSize.x.max(1));
-        info.ptMinTrackSize.y = (510 * dpi / 96).min(info.ptMaxSize.y.max(1));
+        info.ptMinTrackSize.x = (860 * dpi / 96).min(info.ptMaxSize.x.max(1));
+        info.ptMinTrackSize.y = (540 * dpi / 96).min(info.ptMaxSize.y.max(1));
         return result;
     }
     DefSubclassProc(hwnd, msg, wparam, lparam)
-}
-
-fn show_menu(hwnd: HWND) {
-    unsafe {
-        let menu = CreatePopupMenu();
-        if menu.is_err() { return; }
-        let menu = menu.unwrap();
-        let _ = AppendMenuW(menu, MF_STRING, CMD_SHOW as usize, windows_core::w!("显示主窗口"));
-        let checked = is_topmost(hwnd);
-        let flags = MF_STRING | if checked { MF_CHECKED } else { MENU_ITEM_FLAGS(0) };
-        let _ = AppendMenuW(menu, flags, CMD_TOPMOST as usize, windows_core::w!("窗口置顶"));
-        if let Ok(sub) = CreatePopupMenu() {
-            let _ = AppendMenuW(sub, MF_STRING, CMD_SETTINGS as usize, windows_core::w!("界面与动效…"));
-            let _ = AppendMenuW(menu, MF_POPUP, sub.0 as usize, windows_core::w!("设置"));
-        }
-        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT as usize, windows_core::w!("退出 Power Lens"));
-
-        let mut point = POINT::default();
-        let _ = GetCursorPos(&mut point);
-        let _ = SetForegroundWindow(hwnd);
-        let command = TrackPopupMenu(
-            menu,
-            TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
-            point.x,
-            point.y,
-            Some(0),
-            hwnd,
-            None,
-        );
-        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
-        let _ = DestroyMenu(menu);
-
-        let state = tray_state();
-        if let Some(state) = state.0.as_ref() {
-            match command.0 as u32 {
-                CMD_SHOW => (state.callbacks.on_show)(),
-                CMD_TOPMOST => (state.callbacks.on_toggle_topmost)(),
-                CMD_SETTINGS => (state.callbacks.on_settings)(),
-                CMD_EXIT => (state.callbacks.on_exit)(),
-                _ => {}
-            }
-        }
-    }
 }
 
 pub fn set_topmost(hwnd: HWND, value: bool) -> Result<()> {
@@ -274,7 +260,7 @@ pub fn show_and_restore(hwnd: HWND) {
 }
 
 pub fn is_visible(hwnd: HWND) -> bool {
-    unsafe { !IsIconic(hwnd).as_bool() && windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd).as_bool() }
+    unsafe { !IsIconic(hwnd).as_bool() && IsWindowVisible(hwnd).as_bool() }
 }
 
 pub fn ensure_dpi_awareness() {

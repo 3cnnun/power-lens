@@ -1,5 +1,6 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -8,6 +9,11 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CLSCTX_INPROC_SERVER,
     COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL, RPC_C_AUTHN_LEVEL_CALL,
     RPC_C_IMP_LEVEL, RPC_C_IMP_LEVEL_IMPERSONATE,
+};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadInformation, SetThreadPriority, ThreadPowerThrottling,
+    THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+    THREAD_POWER_THROTTLING_STATE, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
 };
 use windows::Win32::System::Variant::{VariantClear, VARIANT};
 use windows::Win32::System::Wmi::{
@@ -26,6 +32,69 @@ use crate::winio::debug_log;
 const CLSID_WBEM_LOCATOR: GUID = GUID::from_values(
     0x4590F811, 0x1D3A, 0x11D0, [0x89, 0x1F, 0x00, 0xAA, 0x00, 0x4B, 0x2E, 0x24],
 );
+
+pub const HISTORY_LEN: usize = 40;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SamplerActivity {
+    Active = 0,
+    Flyout = 1,
+    Background = 2,
+}
+
+impl SamplerActivity {
+    fn from_u8(v: u8) -> Self {
+        match v {
+            0 => Self::Active,
+            1 => Self::Flyout,
+            _ => Self::Background,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum EcoPolicy {
+    /// Background: 5 s native battery-IOCTL only (no WMI/NVML/UIA wakeups).
+    Eco5s = 0,
+    /// Background: zero polling until tray flyout or main window opens.
+    DeepSleep = 1,
+    /// Background: 2 s lightweight battery + EMI IOCTL to keep trend graph live.
+    Continuous2s = 2,
+}
+
+impl EcoPolicy {
+    pub fn from_key(s: &str) -> Self {
+        match s.trim() {
+            "sleep" => Self::DeepSleep,
+            "continuous" => Self::Continuous2s,
+            _ => Self::Eco5s,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Eco5s => "eco5s",
+            Self::DeepSleep => "sleep",
+            Self::Continuous2s => "continuous",
+        }
+    }
+
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::DeepSleep,
+            2 => Self::Continuous2s,
+            _ => Self::Eco5s,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HistoryPoint {
+    pub total_w: f32,
+    pub package_w: f32,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PowerMode {
@@ -89,6 +158,12 @@ pub struct PowerSnapshot {
     pub estimate: PowerEstimate,
     pub samples: u32,
     pub error: String,
+    pub has_battery_ioctl: bool,
+    pub has_emi: bool,
+    pub has_nvml: bool,
+    pub history: Vec<HistoryPoint>,
+    pub peak_w: f64,
+    pub avg_w: f64,
 }
 
 impl Default for PowerSnapshot {
@@ -128,24 +203,88 @@ impl Default for PowerSnapshot {
             estimate: PowerEstimate::default(),
             samples: 0,
             error: "正在连接电量计…".to_string(),
+            has_battery_ioctl: false,
+            has_emi: false,
+            has_nvml: false,
+            history: Vec::new(),
+            peak_w: 0.0,
+            avg_w: 0.0,
         }
     }
 }
 
+struct SamplerControl {
+    activity: AtomicU8,
+    eco_policy: AtomicU8,
+    wake_lock: Mutex<u64>,
+    wake_cv: Condvar,
+}
+
 pub struct PowerSampler {
     latest: Arc<Mutex<PowerSnapshot>>,
+    control: Arc<SamplerControl>,
 }
 
 impl PowerSampler {
-    pub fn start() -> Self {
+    pub fn start(initial_eco: EcoPolicy) -> Self {
         let latest = Arc::new(Mutex::new(PowerSnapshot::default()));
+        let control = Arc::new(SamplerControl {
+            activity: AtomicU8::new(SamplerActivity::Active as u8),
+            eco_policy: AtomicU8::new(initial_eco as u8),
+            wake_lock: Mutex::new(0),
+            wake_cv: Condvar::new(),
+        });
         let shared = Arc::clone(&latest);
-        thread::spawn(move || worker_loop(shared));
-        Self { latest }
+        let ctrl = Arc::clone(&control);
+        thread::spawn(move || worker_loop(shared, ctrl));
+        Self { latest, control }
     }
 
     pub fn snapshot(&self) -> PowerSnapshot {
         self.latest.lock().unwrap().clone()
+    }
+
+    pub fn set_activity(&self, activity: SamplerActivity) {
+        let prev = self.control.activity.swap(activity as u8, Ordering::SeqCst);
+        if prev != activity as u8 && activity != SamplerActivity::Background {
+            self.wake_now();
+        }
+    }
+
+    pub fn set_eco_policy(&self, policy: EcoPolicy) {
+        self.control.eco_policy.store(policy as u8, Ordering::SeqCst);
+        self.wake_now();
+    }
+
+    pub fn eco_policy(&self) -> EcoPolicy {
+        EcoPolicy::from_u8(self.control.eco_policy.load(Ordering::Relaxed))
+    }
+
+    pub fn wake_now(&self) {
+        let mut gen = self.control.wake_lock.lock().unwrap();
+        *gen = gen.wrapping_add(1);
+        self.control.wake_cv.notify_all();
+    }
+}
+
+fn set_thread_eco_qos(enable: bool) {
+    unsafe {
+        let thread = GetCurrentThread();
+        let state = THREAD_POWER_THROTTLING_STATE {
+            Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: if enable { THREAD_POWER_THROTTLING_EXECUTION_SPEED } else { 0 },
+        };
+        let _ = SetThreadInformation(
+            thread,
+            ThreadPowerThrottling,
+            &state as *const _ as *const core::ffi::c_void,
+            std::mem::size_of::<THREAD_POWER_THROTTLING_STATE>() as u32,
+        );
+        let _ = SetThreadPriority(
+            thread,
+            if enable { THREAD_PRIORITY_BELOW_NORMAL } else { THREAD_PRIORITY_NORMAL },
+        );
     }
 }
 
@@ -313,7 +452,7 @@ fn sum_core_channels(raw: &HashMap<String, f64>) -> Option<f64> {
     if count > 0 { Some(total) } else { None }
 }
 
-fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
+fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>, control: Arc<SamplerControl>) {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
 
     let mut source = ChargerSource::default();
@@ -322,9 +461,11 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
     let battery_ioctl = BatteryDevice::connect();
     let mut emi = EmiSource::connect();
     let mut nvml = NvmlState::connect();
+    let has_battery_ioctl = battery_ioctl.is_some();
+    let has_emi = emi.is_available();
+    let has_nvml = nvml.is_present();
     debug_log(&format!(
-        "sources: battery_ioctl={} emi={} nvml={}",
-        battery_ioctl.is_some(), emi.is_available(), nvml.is_present()
+        "sources: battery_ioctl={has_battery_ioctl} emi={has_emi} nvml={has_nvml}"
     ));
 
     let mut full_mwh = battery_ioctl.as_ref().map(|b| b.full_mwh as f64).unwrap_or(0.0);
@@ -355,15 +496,49 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
     let mut iteration: u64 = 0;
     let mut brightness = 56.0f64;
     let mut dgpu_energy_based = false;
+    let mut last_dgpu_active = false;
+    let mut last_dgpu_measured_w = -1.0;
+    let mut last_dgpu_util = 0u32;
     let mut estimator = PowerEstimator::new();
+    let mut history: VecDeque<HistoryPoint> = VecDeque::with_capacity(HISTORY_LEN + 2);
+    let mut eco_qos_enabled = false;
+    let mut last_wake_gen = *control.wake_lock.lock().unwrap();
 
     loop {
+        let activity = SamplerActivity::from_u8(control.activity.load(Ordering::Relaxed));
+        let policy = EcoPolicy::from_u8(control.eco_policy.load(Ordering::Relaxed));
+        let in_background = activity == SamplerActivity::Background;
+
+        // Apply Windows EcoQoS when in background to keep thread on E-cores at minimal power.
+        if in_background != eco_qos_enabled {
+            set_thread_eco_qos(in_background);
+            eco_qos_enabled = in_background;
+            debug_log(&format!("eco_qos={eco_qos_enabled} activity={activity:?} policy={policy:?}"));
+        }
+
+        // DeepSleep: 0.00% CPU, 0 wakeups/sec while hidden; wakes instantaneously on Condvar notify.
+        if in_background && policy == EcoPolicy::DeepSleep && sample_count > 0 {
+            let mut guard = control.wake_lock.lock().unwrap();
+            while *guard == last_wake_gen
+                && SamplerActivity::from_u8(control.activity.load(Ordering::Relaxed)) == SamplerActivity::Background
+                && EcoPolicy::from_u8(control.eco_policy.load(Ordering::Relaxed)) == EcoPolicy::DeepSleep
+            {
+                guard = control.wake_cv.wait(guard).unwrap();
+            }
+            last_wake_gen = *guard;
+            drop(guard);
+            continue;
+        }
+
         let started = Instant::now();
         let mut errors: Vec<String> = Vec::new();
         let mut next = PowerSnapshot::default();
+        next.has_battery_ioctl = has_battery_ioctl;
+        next.has_emi = has_emi;
+        next.has_nvml = has_nvml;
 
-
-        if iteration % 8 == 0 {
+        // Skip WMI brightness query completely while in background; throttle to every 15s when active.
+        if !in_background && iteration % 15 == 0 {
             if let Ok(svc) = &battery_svc {
                 if let Ok(rows) = wmi_query(svc, "SELECT CurrentBrightness FROM WmiMonitorBrightness") {
                     if let Some(value) = rows.first().and_then(|r| r.get("CurrentBrightness")) {
@@ -380,9 +555,9 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
         next.health_percent = if design_mwh > 0.0 && full_mwh > 0.0 {
             (100.0 * full_mwh / design_mwh).clamp(0.0, 100.0)
         } else { 0.0 };
-        next.battery_source = if battery_ioctl.is_some() { "电池 IOCTL" } else { "WMI 电量计" };
+        next.battery_source = if has_battery_ioctl { "电池 IOCTL" } else { "WMI 电量计" };
 
-        // ----- Battery: native IOCTL first, WMI fallback -----
+        // ----- Battery: native IOCTL first, WMI fallback (skip WMI in background eco if IOCTL exists) -----
         let mut battery_row: Option<(f64, f64, f64, f64, bool, bool, bool)> = None;
         if let Some(device) = &battery_ioctl {
             if let Some(status) = device.status() {
@@ -398,7 +573,7 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
                 ));
             }
         }
-        if battery_row.is_none() {
+        if battery_row.is_none() && (!in_background || !has_battery_ioctl) {
             if let Ok(svc) = &battery_svc {
                 if let Ok(rows) = wmi_query(svc, "SELECT Active, ChargeRate, Charging, DischargeRate, Discharging, PowerOnline, RemainingCapacity, Voltage FROM BatteryStatus") {
                     if let Some(row) = rows.first() {
@@ -449,7 +624,12 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
             }
             next.battery_available = true;
             next.power_online = online;
-            next.charger = source.detect(online || charging_flag);
+            // Never invoke cross-process UIA in background; use cached charger classification.
+            next.charger = if in_background {
+                source.cached(online || charging_flag)
+            } else {
+                source.detect(online || charging_flag)
+            };
             next.charging = charging_flag;
             next.discharging = discharging_flag;
             next.charge_w = smoothed_charge;
@@ -461,7 +641,6 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
             next.health_percent = if design_mwh > 0.0 && full_mwh > 0.0 {
                 (100.0 * full_mwh / design_mwh).clamp(0.0, 100.0)
             } else { 0.0 };
-            // Prefer fine-grained RemainingCapacity / FullChargedCapacity over integer Win32_Battery.
             next.battery_percent = if full_mwh > 0.0 {
                 (100.0 * remaining_mwh / full_mwh).clamp(0.0, 100.0)
             } else { 0.0 };
@@ -480,108 +659,110 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
             };
         }
 
-        // ----- Discrete GPU via NVML (no process spawn) -----
-        let dgpu_active;
-        let dgpu_measured_w;
-        let dgpu_util;
-        if nvml.is_present() {
+        // ----- Discrete GPU via NVML: SKIP completely in background so RTD3 D3cold sleep is never disturbed! -----
+        if !in_background && nvml.is_present() {
             let (power_w, util, energy_based) = nvml.poll();
-            dgpu_util = util;
-            dgpu_measured_w = power_w;
+            last_dgpu_util = util;
+            last_dgpu_measured_w = power_w;
             dgpu_energy_based = energy_based;
-            dgpu_active = power_w > 0.7 || util >= 3;
-        } else {
-            dgpu_measured_w = -1.0;
-            dgpu_util = 0;
-            dgpu_active = false;
+            last_dgpu_active = power_w > 0.7 || util >= 3;
+        } else if !nvml.is_present() {
+            last_dgpu_measured_w = -1.0;
+            last_dgpu_util = 0;
+            last_dgpu_active = false;
         }
-        next.dgpu_active = dgpu_active;
-        next.dgpu_measured_w = dgpu_measured_w;
-        next.dgpu_util = dgpu_util;
+        next.dgpu_active = last_dgpu_active;
+        next.dgpu_measured_w = last_dgpu_measured_w;
+        next.dgpu_util = last_dgpu_util;
         next.dgpu_energy_based = dgpu_energy_based;
 
-        // ----- Processor / iGPU / NPU: native EMI first, WMI EnergyMeter fallback -----
-        let mut raw: HashMap<String, f64> = HashMap::new();
-        let use_emi = emi.is_available();
-        if use_emi {
-            next.chip_source = "EMI 原生";
-            let emi_values = emi.sample();
-            if !emi_values.is_empty() {
-                // Keep native channel names so platform detection and logical
-                // mapping use the same rules as the WMI fallback.
-                for (name, value) in &emi_values {
-                    raw.insert(name.clone(), *value);
-                }
-                if !raw.contains_key("CPU Power") && !raw.contains_key("RAPL_Package0_PP0") {
-                    if let Some(v) = sum_core_channels(&raw) {
-                        raw.insert("CPU Power".into(), v);
+        // ----- Processor / iGPU / NPU: skip entirely in Eco5s background mode -----
+        let poll_chip = !in_background || policy == EcoPolicy::Continuous2s;
+        if poll_chip {
+            let mut raw: HashMap<String, f64> = HashMap::new();
+            let use_emi = emi.is_available();
+            if use_emi {
+                next.chip_source = "EMI 原生";
+                let emi_values = emi.sample();
+                if !emi_values.is_empty() {
+                    for (name, value) in &emi_values {
+                        raw.insert(name.clone(), *value);
+                    }
+                    if !raw.contains_key("CPU Power") && !raw.contains_key("RAPL_Package0_PP0") {
+                        if let Some(v) = sum_core_channels(&raw) {
+                            raw.insert("CPU Power".into(), v);
+                        }
                     }
                 }
             }
-        }
-        if !use_emi {
-            next.chip_source = "Energy Meter WMI";
-            if let Ok(cim) = &cim_svc {
-                match query_energy(cim) {
-                    Ok(rows) => {
-                        for (name, energy, ticks) in &rows {
-                            if let Some((old_energy, old_ticks)) = prev_energy.get(name) {
-                                let dt = (*ticks - *old_ticks) as f64;
-                                let de = (*energy - *old_energy) as f64;
-                                if dt > 0.0 && de >= 0.0 {
-                                    raw.insert(name.clone(), 0.0036 * de / dt / 1000.0);
+            // Never query heavy WMI EnergyMeter in background.
+            if !use_emi && !in_background {
+                next.chip_source = "Energy Meter WMI";
+                if let Ok(cim) = &cim_svc {
+                    match query_energy(cim) {
+                        Ok(rows) => {
+                            for (name, energy, ticks) in &rows {
+                                if let Some((old_energy, old_ticks)) = prev_energy.get(name) {
+                                    let dt = (*ticks - *old_ticks) as f64;
+                                    let de = (*energy - *old_energy) as f64;
+                                    if dt > 0.0 && de >= 0.0 {
+                                        raw.insert(name.clone(), 0.0036 * de / dt / 1000.0);
+                                    }
+                                }
+                                prev_energy.insert(name.clone(), (*energy, *ticks));
+                            }
+                            if platform == PackagePlatform::Unknown {
+                                if rows.iter().any(|(name, _, _)| name == "Apu Power" || name == "Socket Power") {
+                                    platform = PackagePlatform::AmdApu;
+                                } else if rows.iter().any(|(name, _, _)| name == "RAPL_Package0_PKG") {
+                                    platform = PackagePlatform::Intel;
                                 }
                             }
-                            prev_energy.insert(name.clone(), (*energy, *ticks));
                         }
-                        if platform == PackagePlatform::Unknown {
-                            if rows.iter().any(|(name, _, _)| name == "Apu Power" || name == "Socket Power") {
-                                platform = PackagePlatform::AmdApu;
-                            } else if rows.iter().any(|(name, _, _)| name == "RAPL_Package0_PKG") {
-                                platform = PackagePlatform::Intel;
-                            }
-                        }
+                        Err(e) => errors.push(format!("能耗计数器：{e}")),
                     }
-                    Err(e) => errors.push(format!("能耗计数器：{e}")),
                 }
             }
-        }
-        if platform == PackagePlatform::Unknown {
-            if raw.contains_key("Apu Power") || raw.contains_key("Socket Power") {
-                platform = PackagePlatform::AmdApu;
-            } else if raw.contains_key("RAPL_Package0_PKG") {
-                platform = PackagePlatform::Intel;
+            if platform == PackagePlatform::Unknown {
+                if raw.contains_key("Apu Power") || raw.contains_key("Socket Power") {
+                    platform = PackagePlatform::AmdApu;
+                } else if raw.contains_key("RAPL_Package0_PKG") {
+                    platform = PackagePlatform::Intel;
+                }
             }
+
+            let package = channel_power(&raw, &["Apu Power", "Socket Power", "RAPL_Package0_PKG"]);
+            let cpu = channel_power(&raw, &["CPU Power", "RAPL_Package0_PP0"]);
+            let gpu = channel_power(&raw, &["GPU Power", "RAPL_Package0_PP1"]);
+            let npu = raw.get("NPU Power").copied();
+            let system = raw.get("System Power").copied();
+            if let Some(raw_package) = package {
+                let dt = last_chip_tick.map(|t| started.duration_since(t)).unwrap_or(Duration::from_secs(1));
+                last_chip_tick = Some(started);
+                let alpha = adaptive_alpha(dt, 0.25);
+                if !have_chip {
+                    smoothed_package = raw_package;
+                    smoothed_cpu = cpu.unwrap_or(0.0);
+                    smoothed_gpu = gpu.unwrap_or(0.0);
+                    smoothed_npu = npu.unwrap_or(0.0);
+                    smoothed_system = system.unwrap_or(0.0);
+                    last_package_raw = raw_package;
+                    last_cpu_raw = smoothed_cpu;
+                    last_gpu_raw = smoothed_gpu;
+                    last_npu_raw = smoothed_npu;
+                    have_chip = true;
+                } else {
+                    smoothed_package = smooth(smoothed_package, raw_package, alpha, &mut last_package_raw);
+                    if let Some(v) = cpu { smoothed_cpu = smooth(smoothed_cpu, v, alpha, &mut last_cpu_raw); }
+                    if let Some(v) = gpu { smoothed_gpu = smooth(smoothed_gpu, v, alpha, &mut last_gpu_raw); }
+                    if let Some(v) = npu { smoothed_npu = smooth(smoothed_npu, v, alpha, &mut last_npu_raw); }
+                    if let Some(v) = system { smoothed_system += 0.2 * (v - smoothed_system); }
+                }
+            }
+        } else if have_chip {
+            next.chip_source = if has_emi { "EMI 原生" } else { "Energy Meter WMI" };
         }
 
-        let package = channel_power(&raw, &["Apu Power", "Socket Power", "RAPL_Package0_PKG"]);
-        let cpu = channel_power(&raw, &["CPU Power", "RAPL_Package0_PP0"]);
-        let gpu = channel_power(&raw, &["GPU Power", "RAPL_Package0_PP1"]);
-        let npu = raw.get("NPU Power").copied();
-        let system = raw.get("System Power").copied();
-        if let Some(raw_package) = package {
-            let dt = last_chip_tick.map(|t| started.duration_since(t)).unwrap_or(Duration::from_secs(1));
-            last_chip_tick = Some(started);
-            let alpha = adaptive_alpha(dt, 0.25);
-            if !have_chip {
-                smoothed_package = raw_package;
-                smoothed_cpu = cpu.unwrap_or(0.0);
-                smoothed_gpu = gpu.unwrap_or(0.0);
-                smoothed_npu = npu.unwrap_or(0.0);
-                smoothed_system = system.unwrap_or(0.0);
-                last_package_raw = raw_package;
-                last_cpu_raw = smoothed_cpu;
-                last_gpu_raw = smoothed_gpu;
-                last_npu_raw = smoothed_npu;
-                have_chip = true;
-            } else {
-                smoothed_package = smooth(smoothed_package, raw_package, alpha, &mut last_package_raw);
-                if let Some(v) = cpu { smoothed_cpu = smooth(smoothed_cpu, v, alpha, &mut last_cpu_raw); }
-                if let Some(v) = gpu { smoothed_gpu = smooth(smoothed_gpu, v, alpha, &mut last_gpu_raw); }
-                if let Some(v) = npu { smoothed_npu = smooth(smoothed_npu, v, alpha, &mut last_npu_raw); }
-                if let Some(v) = system { smoothed_system += 0.2 * (v - smoothed_system); }
-            }
-        }
         if have_chip {
             next.chip_available = true;
             next.platform = platform;
@@ -597,18 +778,63 @@ fn worker_loop(latest: Arc<Mutex<PowerSnapshot>>) {
             sample_count += 1;
             next.samples = sample_count;
             next.error = errors.first().cloned().unwrap_or_default();
+
+            // Record history point when active/flyout or in Continuous2s background mode.
+            if !in_background || policy == EcoPolicy::Continuous2s {
+                let total_load = match next.mode {
+                    PowerMode::Discharging | PowerMode::Hybrid => next.discharge_w,
+                    _ => next.estimate.system_load_w,
+                };
+                if history.len() >= HISTORY_LEN {
+                    history.pop_front();
+                }
+                history.push_back(HistoryPoint {
+                    total_w: total_load.max(0.0) as f32,
+                    package_w: next.package_w.max(0.0) as f32,
+                });
+            }
+
+            if !history.is_empty() {
+                let mut peak = 0.0f64;
+                let mut sum = 0.0f64;
+                for p in &history {
+                    let v = p.total_w as f64;
+                    if v > peak { peak = v; }
+                    sum += v;
+                }
+                next.peak_w = peak;
+                next.avg_w = sum / history.len() as f64;
+                next.history = history.iter().copied().collect();
+            }
+
+            // Update tray tooltip directly (only fires Shell_NotifyIconW when text actually changes).
+            crate::tray::set_tray_tooltip(&crate::format_tray(&next));
             *latest.lock().unwrap() = next;
         } else {
             let mut fallback = PowerSnapshot::default();
+            fallback.has_battery_ioctl = has_battery_ioctl;
+            fallback.has_emi = has_emi;
+            fallback.has_nvml = has_nvml;
             fallback.samples = sample_count;
             fallback.error = errors.first().cloned().unwrap_or_else(|| "未检测到可用的电池或功耗传感器".to_string());
             *latest.lock().unwrap() = fallback;
         }
 
-        let interval = Duration::from_secs(1);
+        let interval = match (in_background, policy) {
+            (false, _) => Duration::from_secs(1),
+            (true, EcoPolicy::Eco5s) => Duration::from_secs(5),
+            (true, EcoPolicy::Continuous2s) => Duration::from_secs(2),
+            (true, EcoPolicy::DeepSleep) => Duration::from_secs(60),
+        };
         let elapsed = started.elapsed();
         if elapsed < interval {
-            thread::sleep(interval - elapsed);
+            let remaining = interval - elapsed;
+            let mut guard = control.wake_lock.lock().unwrap();
+            if *guard == last_wake_gen {
+                let (new_guard, _) = control.wake_cv.wait_timeout(guard, remaining).unwrap();
+                guard = new_guard;
+            }
+            last_wake_gen = *guard;
         }
     }
 }

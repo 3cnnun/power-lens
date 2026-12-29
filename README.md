@@ -1,21 +1,26 @@
 # Power Lens
 
-一个用 **Rust + 原生 WinUI 3** 编写的 Windows 11 实时功耗监控小工具（当前版本 **3.2.0**）。它不以折线图为中心，而是把当前功率画成一张 **Sankey 功率去向图**：从哪里取电、有多少瓦进入电池或 SoC、还有多少来自估算。
+一个用 **Rust + 原生 WinUI 3** 编写的 Windows 11 实时功耗监控小工具（当前版本 **4.0.0**）。它以 **动态功率流向仪表 + 实时功率脉动波形 + 紧凑系统托盘浮窗** 为核心，将抽象的瓦数转化为直观的物理能量流动、续航/充满时间估算与硬件分项占比，并在后台运行时自动进入极低功耗节能模式。
 
-![Power Lens 界面截图](Preview.webp)
+![Power Lens 界面截图](Preview.png)
 
-界面截图摄于 175% 缩放的 2560×1600 屏幕。应用声明 Per-Monitor V2 DPI 感知，固定 XAML 节点与原生矢量图形在窗口缩放时保持文字可读。
+界面截图摄于高 DPI Windows 11 屏幕。应用声明 Per-Monitor V2 DPI 感知，固定 XAML 节点与原生矢量图形在窗口缩放时保持文字锐利可读。
 
-## 3.2.0 更新要点
+## 4.0.0 更新要点
 
-- **全新功率流界面**：蓝色硬件支路与绿色电池支路改用矢量曲线绘制，三条去向卡片新增功率占比条，数值口径同步精简。
-- **电池电流粒子**：电池有电流时沿电池支路显示流动粒子；静置、最小化或打开设置后自动暂停，也可在设置中关闭。
-- **界面与动效设置**：标题栏「设置」或托盘右键 → 设置 → 界面与动效，提供深海蓝 / 松石绿 / 石墨灰三套配色和粒子开关，选择保存在 `%LOCALAPPDATA%\PowerLens`。
-- **充电器自动推断**：读取任务栏电池提示与 Windows `PowerSupplyStatus`。慢速充电或供电不足时显示 USB-C PD，供电充足时显示原装适配器，信号未知时显示外接电源。移除手动切换，旧版 `charger_mode.txt` 不再生效。
-- **采样统一为 1 秒**：采样线程与界面定时器均调整为 1 s，并跳过未变化的文本与颜色更新；窗口最小化时停止粒子动画。
-- **窗口与托盘**：最小化保留任务栏入口；窗口最小尺寸为 820 × 510 DIP（受屏幕可用空间限制）；托盘「窗口置顶」与实际置顶状态同步，菜单新增「设置 → 界面与动效…」。
-- **电池健康显示**：循环次数不可用（0 或无效值）时隐藏该字段，避免显示异常计数。
-- 界面布局拆分到 `src/shell.xaml`，作为嵌入资源随可执行文件编译。
+- **全新精密仪表风格前端**：重构深色层次配色与卡片边框对比，移除刺眼的旧版撞色切换；提供 **曜石暗影 / 深空靛蓝 / 森墨青岩 / 暖炭石墨** 四套日常主题，整体联动主窗口、卡片、轨道、抽屉与托盘浮窗。
+- **节日限定皮肤（护眼高对比）**：新增 **❄ 圣诞冬夜**（深松绿 + 暖星金雪花）与 **🏮 新春赤金**（暗漆红 + 鎏金祥云灯笼）节日皮肤，装饰元素严格置于卡片底层的边缘空白处，确保文字与数字始终清晰易读。
+- **更真实直观的功率可视化**：
+  - **动态粗细发光功率导管**：输入、电池、处理器封装、其余硬件四条支路均采用双层光晕 + 动态核心，随实时瓦数自然增粗提亮，并沿全支路以功率成正比的速度流动能量粒子。
+  - **32 秒双层实时功率波形**：底部实时绘制整机总负载（按轻/中/高负载自动色温变化）与处理器封装占比，直观呈现峰谷波动、峰值与均值。
+  - **直观负载与续航换算**：新增实时热负载刻度条、负载等级标签（极低待机 / 轻度办公 / 性能负载 / 高能满载）、图形化电池胶囊与实时 **预计续航 / 预计充满时间** 换算，以及处理器（CPU / 核显 / NPU）和其余硬件（显示面板 / 平台外设 / 独显）三段式堆叠占比条。
+- **标题栏图标按钮与滑出式设置抽屉**：标题栏「置顶」与「设置」改用原生 `Segoe Fluent Icons` 紧凑图标按钮；设置改为右侧滑出式抽屉面板，支持点击遮罩关闭并实时展示硬件传感器连接状态。
+- **Windows 11 系统托盘信息浮窗**：左键或右键单击右下角托盘图标，即可在任务栏上方弹出紧凑的圆角信息浮窗（不占任务栏/Alt+Tab，点击外部或按 Esc 自动收起），一眼查看总功率、续航/充满时间、电池状态、硬件分项与 16 段迷你波形，并支持一键打开主窗口、切换置顶、进入设置或退出；双击托盘图标直接唤回主窗口。
+- **超低功耗后台运行架构**：
+  - 支持「点击关闭按钮时最小化到托盘后台」（默认开启，可在设置中切换）。
+  - 主窗口与托盘浮窗均隐藏后，**彻底停止 UI 刷新定时器与粒子动画（UI 线程 0 唤醒/秒）**，并为采样线程启用 Windows **EcoQoS 能效核调度**。
+  - 后台提供三档节能策略：**极省电模式（默认，后台 5 秒仅轻量读取原生 `BATTERY0` IOCTL，完全跳过 WMI / UI Automation / NVML，绝不唤醒休眠独显）**、**深度休眠模式（后台 0% CPU、0 唤醒，点击托盘毫秒级唤醒）** 与 **持续波形模式（2 秒轻量 IOCTL）**。
+  - 修复单实例事件监听轮询问题，改为 `WaitForSingleObject(INFINITE)` 零唤醒等待；托盘提示仅在文本实际变化时更新。
 
 ## 功能
 
@@ -138,19 +143,22 @@ $env:POWERLENS_LOG = "1"
 | `src/source.rs` | 任务栏电池提示、PowerSupplyStatus 和自动推断 |
 | `src/winio.rs` | 设备接口枚举、`CreateFileW` / `DeviceIoControl` 封装与 `POWERLENS_LOG` 诊断日志 |
 | `src/estimator.rs` | 可自校准的功率去向估算模型、亮度斜率线性回归与状态持久化 |
-| `src/ui.rs`、`src/shell.xaml` | 电流分支、占比条、粒子与设置页 |
-| `src/tray.rs` | Win32 系统托盘图标、上下文菜单（打开设置）、置顶、窗口子类化与单实例事件 |
+| `src/ui.rs`、`src/shell.xaml` | 主界面：动态功率导管、32 段实时功率波形、视觉电池胶囊、设置抽屉 |
+| `src/theme.rs` | 主题与高对比度节日皮肤系统（曜石暗影 / 深空靛蓝 / 森墨青岩 / 暖炭石墨 / 圣诞冬夜 / 新春赤金） |
+| `src/flyout.rs`、`src/flyout.xaml` | Windows 11 系统托盘紧凑信息浮窗（多屏/高 DPI 吸附、失焦自动收起、快捷操作栏） |
+| `src/tray.rs` | Win32 系统托盘图标、左/右键呼出浮窗、双击唤回主窗口、窗口可见性钩子与零唤醒单实例监听 |
 | `build.rs` | 跨盘符 / 环境变量搜索 `rc.exe` 并嵌入图标与版本资源 |
 | `Assets/` | 应用图标（ICO 用于 exe/托盘，PNG 用于界面） |
 | `app.rc`、`app.manifest` | 图标/版本信息与 Per-Monitor V2 DPI、长路径声明 |
-| `Preview.webp` | 实机界面截图 |
+| `Preview.png` | 实机界面截图 |
 
 ## 交互
 
-- **置顶**：标题栏按钮，将窗口设为 `WS_EX_TOPMOST`；与托盘菜单状态同步。
-- **设置** 从标题栏或托盘右键 → 设置 → 界面与动效进入。配色和粒子开关保存在 `%LOCALAPPDATA%\PowerLens`。旧版 `charger_mode.txt` 不再生效。
-- **托盘**：双击托盘图标恢复窗口；右键可显示主窗口、切换置顶、打开设置或退出。
-- **单实例**：再次启动只会唤回已有窗口。最小化保留任务栏入口。窗口最小尺寸为 820 × 510 DIP，受屏幕可用空间限制。
+- **置顶**：标题栏图标按钮或托盘浮窗「置顶」，将窗口设为 `WS_EX_TOPMOST` 并双向同步状态。
+- **设置**：点击标题栏齿轮图标或托盘浮窗「设置」滑出设置抽屉，可切换日常主题、圣诞/春节节日皮肤、电流粒子开关、关闭至托盘及后台节能策略；配置保存在 `%LOCALAPPDATA%\PowerLens`。
+- **托盘信息浮窗**：左键或右键单击右下角托盘图标弹出紧凑实时信息浮窗（失焦或按 `Esc` 自动隐藏），双击托盘图标直接唤回主窗口。
+- **后台低功耗**：默认点击关闭按钮时隐藏至托盘；隐藏后自动停止 UI 定时器与动画，启用 EcoQoS 能效调度并跳过 WMI / NVML / UIA。
+- **单实例**：再次启动只会唤回已有窗口。窗口最小尺寸为 860 × 540 DIP，受屏幕可用空间限制。
 - 算法与 UI 均为本仓库源码，没有下载或调用闭源组件。
 
 ## 已知限制
@@ -164,4 +172,4 @@ $env:POWERLENS_LOG = "1"
 
 ## English overview
 
-**Power Lens** 3.2.0 is a native Windows 11 desktop monitor written in Rust with a real WinUI 3 UI. Instead of plotting a power history graph, it renders a live vector power-flow diagram with blue hardware branches and a green battery branch. Flow particles animate while the battery carries current and pause when it is idle, the window is minimized, or settings are open. Battery telemetry comes from native `BATTERY0` IOCTLs (with WMI fallback), chip energy counters from native EMI V2 IOCTLs (with WMI Energy Meter fallback), and discrete NVIDIA GPU power from direct `nvml.dll` calls. A self-calibrating estimator fills in the parts Windows does not expose (adapter output, display, platform peripherals), fitting the brightness slope and using piecewise charging efficiency. The view refreshes once per second. Charger type is inferred from Windows slow-charging hints and supply adequacy, and background palette and particle preferences are stored locally. Local-only, MIT licensed.
+**Power Lens** 4.0.0 is a native Windows 11 desktop power telemetry app written in Rust with WinUI 3. It combines a proportional glowing power-flow diagram, a 32-second dual-layer live power waveform, battery endurance/charge-time estimation, a Windows 11 system tray flyout info popup (left/right-click tray icon), 4 daily dark themes plus high-contrast Christmas & Spring Festival holiday skins, and an ultra-low-power EcoQoS background mode that stops UI timers and skips WMI/NVML/UIA when hidden. Local-only, MIT licensed.

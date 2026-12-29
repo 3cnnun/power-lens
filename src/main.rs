@@ -4,25 +4,31 @@ mod app;
 mod battery_ioctl;
 mod emi;
 mod estimator;
+mod flyout;
 mod nvml;
 mod sampler;
 mod source;
+mod theme;
 mod tray;
 mod ui;
 mod winio;
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use naui_winui3::bootstrap::{PackageDependency, Version};
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
+use naui_winui3::Microsoft::UI::Windowing::AppWindowClosingEventArgs;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use naui_winui3::Microsoft::UI::Xaml::{
-    Application, ApplicationInitializationCallback, ApplicationTheme, RoutedEventHandler, Window,
+    Application, ApplicationInitializationCallback, ApplicationTheme, RoutedEventHandler,
+    Visibility, Window,
 };
 use naui_winui3::{init_apartment, ApartmentType, IWindowNative};
-use sampler::{PowerMode, PowerSampler, PowerSnapshot};
+use sampler::{EcoPolicy, PowerMode, PowerSampler, PowerSnapshot, SamplerActivity};
 use source::ChargerKind;
+use theme::{load_pref, ThemeId};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::RectInt32;
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
@@ -38,12 +44,18 @@ fn attach_windows_app_sdk() -> Result<PackageDependency> {
     PackageDependency::initialize(Version::V1_6)
 }
 
-fn format_tray(s: &PowerSnapshot) -> String {
+pub(crate) fn format_tray(s: &PowerSnapshot) -> String {
     if !s.battery_available && !s.chip_available {
         return "Power Lens · 正在读取传感器".to_string();
     }
     let pkg = s.platform.label();
-    let src = if s.charger.is_pd() { "PD" } else if s.charger == ChargerKind::Barrel { "原装" } else { "外接" };
+    let src = if s.charger.is_pd() {
+        "PD"
+    } else if s.charger == ChargerKind::Barrel {
+        "原装"
+    } else {
+        "外接"
+    };
     match s.mode {
         PowerMode::Discharging => format!(
             "放电 {:.1} W（整机） · {} {:.1} W · 电量 {:.0}%",
@@ -51,15 +63,19 @@ fn format_tray(s: &PowerSnapshot) -> String {
         ),
         PowerMode::Charging => format!(
             "{}充电 +{:.1} W · {} {:.1} W · 电量 {:.0}%",
-            if s.charger.is_pd() { "PD " } else { "" }, s.charge_w, pkg, s.package_w, s.battery_percent
+            if s.charger.is_pd() { "PD " } else { "" },
+            s.charge_w,
+            pkg,
+            s.package_w,
+            s.battery_percent
         ),
         PowerMode::Hybrid => format!(
             "{src}供电 · 电池补电 {:.1} W · 电量 {:.0}%",
             s.discharge_w, s.battery_percent
         ),
         _ => format!(
-            "已接通({src}) · 充电 {:.1} W · {} {:.1} W · 电量 {:.0}%",
-            s.charge_w, pkg, s.package_w, s.battery_percent
+            "已接通({src}) · 负载 ≈{:.1} W · {} {:.1} W · 电量 {:.0}%",
+            s.estimate.system_load_w, pkg, s.package_w, s.battery_percent
         ),
     }
 }
@@ -70,10 +86,9 @@ fn compute_window_rect() -> RectInt32 {
         let screen_w = GetSystemMetrics(SM_CXSCREEN).max(800);
         let screen_h = GetSystemMetrics(SM_CYSCREEN).max(600);
         let taskbar = (52.0 * scale) as i32;
-        let work_h = (screen_h - taskbar).max(500);
-        // AppWindow works in physical pixels; XAML content is laid out in DIPs at the monitor DPI.
-        let width = ((1120.0 * scale) as i32).min(screen_w - (24.0 * scale) as i32);
-        let height = ((610.0 * scale) as i32).min(work_h - (16.0 * scale) as i32);
+        let work_h = (screen_h - taskbar).max(520);
+        let width = ((1160.0 * scale) as i32).min(screen_w - (24.0 * scale) as i32);
+        let height = ((675.0 * scale) as i32).min(work_h - (16.0 * scale) as i32);
         RectInt32 {
             X: (screen_w - width) / 2,
             Y: (work_h - height) / 2,
@@ -100,7 +115,19 @@ pub(crate) fn run_window(
     };
     debug_log("shell loaded");
     let root = root_value.cast::<naui_winui3::Microsoft::UI::Xaml::FrameworkElement>()?;
-    let handles = match ui::UiHandles::from_root(root.clone()) {
+
+    let flyout_slot: Arc<Mutex<Option<Arc<flyout::TrayFlyout>>>> = Arc::new(Mutex::new(None));
+    let on_theme_change: Arc<dyn Fn(ThemeId) + Send + Sync> = {
+        let slot = Arc::clone(&flyout_slot);
+        Arc::new(move |theme_id| {
+            let fly = slot.lock().unwrap().clone();
+            if let Some(f) = fly {
+                f.apply_theme(theme_id);
+            }
+        })
+    };
+
+    let handles = match ui::UiHandles::from_root(root.clone(), Arc::clone(&sampler), on_theme_change) {
         Ok(h) => Arc::new(h),
         Err(e) => {
             debug_log(&format!("FindName failed: {e:?}"));
@@ -130,114 +157,260 @@ pub(crate) fn run_window(
     window.SetTitleBar(&handles.drag_region)?;
 
     let hwnd = unsafe { window.cast::<IWindowNative>()?.WindowHandle()? };
+    let hraw = hwnd.0 as isize;
     let queue = DispatcherQueue::GetForCurrentThread()?;
+    let quitting = Arc::new(AtomicBool::new(false));
 
-    // Pin button: native WinUI ToggleButton.
+    // Shared 1 s UI refresh timer — STOPPED completely when both main window & tray flyout are hidden!
+    let timer = queue.CreateTimer()?;
+    timer.SetInterval(TimeSpan { Duration: 1_000 * 10_000 })?;
+
+    let sync_power_state: Arc<dyn Fn() + Send + Sync> = {
+        let timer = timer.clone();
+        let sampler = Arc::clone(&sampler);
+        let handles = Arc::clone(&handles);
+        let slot = Arc::clone(&flyout_slot);
+        Arc::new(move || {
+            let main_vis = tray::is_visible(windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void));
+            let fly_vis = slot.lock().unwrap().as_ref().map(|f| f.is_visible()).unwrap_or(false);
+            if main_vis {
+                sampler.set_activity(SamplerActivity::Active);
+                if !timer.IsRunning().unwrap_or(false) {
+                    let _ = timer.Start();
+                }
+                let snap = sampler.snapshot();
+                let live = snap.samples > 0 && snap.timestamp.elapsed() < Duration::from_secs(6);
+                handles.update(&snap, live);
+            } else if fly_vis {
+                handles.stop_motion();
+                sampler.set_activity(SamplerActivity::Flyout);
+                if !timer.IsRunning().unwrap_or(false) {
+                    let _ = timer.Start();
+                }
+            } else {
+                // Ultra-low-power background mode: 0 UI ticks/sec, 0 animation frames!
+                handles.stop_motion();
+                if timer.IsRunning().unwrap_or(false) {
+                    let _ = timer.Stop();
+                }
+                sampler.set_activity(SamplerActivity::Background);
+            }
+        })
+    };
+
+    // Pin button in main window title bar
     {
         let pin = handles.pin_button.clone();
-        let pin_raw = hwnd.0 as isize;
+        let slot = Arc::clone(&flyout_slot);
         let clicked = pin.clone();
         pin.Click(&RoutedEventHandler::new(move |_, _| {
             let checked = clicked.IsChecked().ok().and_then(|v| v.Value().ok()).unwrap_or(false);
-            let h = windows::Win32::Foundation::HWND(pin_raw as *mut core::ffi::c_void);
+            let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
             let _ = tray::set_topmost(h, checked);
+            let fly = slot.lock().unwrap().clone();
+            if let Some(f) = fly {
+                f.set_pin_state(checked);
+            }
             Ok(())
         }))?;
     }
 
-    // Tray icon with Win32 callbacks marshalled onto the UI dispatcher.
+    // Intercept window close button: hide to tray if close_to_tray is enabled.
     {
+        let close_to_tray = Arc::clone(&handles.close_to_tray);
+        let quitting_flag = Arc::clone(&quitting);
+        let aw = app_window.clone();
+        let sync = Arc::clone(&sync_power_state);
+        app_window.Closing(&TypedEventHandler::new(
+            move |_sender, args: windows_core::Ref<'_, AppWindowClosingEventArgs>| {
+                if !quitting_flag.load(Ordering::Relaxed) && close_to_tray.load(Ordering::Relaxed) {
+                    if let Some(a) = args.as_ref() {
+                        let _ = a.SetCancel(true);
+                    }
+                    let _ = aw.Hide();
+                    sync();
+                } else {
+                    tray::remove_tray_icon();
+                }
+                Ok(())
+            },
+        ))?;
+    }
+
+    // Create Windows 11-style Tray Flyout Info Window (initially hidden, zero CPU when hidden).
+    let flyout_actions = Arc::new(flyout::FlyoutActions {
+        on_open_main: {
+            let sync = Arc::clone(&sync_power_state);
+            Box::new(move || {
+                let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
+                tray::show_and_restore(h);
+                sync();
+            })
+        },
+        on_toggle_pin: {
+            let pin = handles.pin_button.clone();
+            Box::new(move || {
+                let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
+                let next = !tray::is_topmost(h);
+                let _ = tray::set_topmost(h, next);
+                if let Ok(value) = windows::Foundation::PropertyValue::CreateBoolean(next)
+                    .and_then(|v| v.cast::<windows::Foundation::IReference<bool>>())
+                {
+                    let _ = pin.SetIsChecked(&value);
+                }
+                next
+            })
+        },
+        on_open_settings: {
+            let page = handles.settings.clone();
+            let sync = Arc::clone(&sync_power_state);
+            Box::new(move || {
+                let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
+                tray::show_and_restore(h);
+                let _ = page.SetVisibility(Visibility::Visible);
+                sync();
+            })
+        },
+        on_exit: {
+            let qflag = Arc::clone(&quitting);
+            let win_exit = window.clone();
+            Box::new(move || {
+                qflag.store(true, Ordering::SeqCst);
+                tray::remove_tray_icon();
+                let _ = win_exit.Close();
+            })
+        },
+        on_visibility_changed: {
+            let sync = Arc::clone(&sync_power_state);
+            Box::new(move |_vis| {
+                sync();
+            })
+        },
+    });
+
+    let initial_theme = ThemeId::from_key(&load_pref("palette"));
+    match flyout::TrayFlyout::create(queue.clone(), initial_theme, Arc::clone(&flyout_actions)) {
+        Ok(f) => {
+            *flyout_slot.lock().unwrap() = Some(f);
+            debug_log("tray flyout ready");
+        }
+        Err(e) => {
+            debug_log(&format!("tray flyout init failed: {e:?}"));
+        }
+    }
+
+    // System tray icon with instant flyout popup on click/right-click & main restore on double-click.
+    {
+        let q_fly = queue.clone();
         let q_show = queue.clone();
-        let q_top = queue.clone();
-        let q_exit = queue.clone();
-        let q_settings = queue.clone();
-        let hraw = hwnd.0 as isize;
-        let pin = handles.pin_button.clone();
-        let win_exit = window.clone();
-        let settings = handles.settings.clone();
+        let q_vis = queue.clone();
+        let slot_fly = Arc::clone(&flyout_slot);
+        let slot_show = Arc::clone(&flyout_slot);
+        let act_fly = Arc::clone(&flyout_actions);
+        let act_show = Arc::clone(&flyout_actions);
+        let samp_fly = Arc::clone(&sampler);
+        let sync_show = Arc::clone(&sync_power_state);
+        let sync_vis = Arc::clone(&sync_power_state);
+
         let tray = tray::TrayIcon::new(
             hwnd,
             tray::TrayCallbacks {
-                on_show: Box::new(move || {
-                    let q = q_show.clone();
-                    let _ = q.TryEnqueue(&DispatcherQueueHandler::new(move || {
+                on_toggle_flyout: Box::new(move || {
+                    let slot = Arc::clone(&slot_fly);
+                    let act = Arc::clone(&act_fly);
+                    let samp = Arc::clone(&samp_fly);
+                    let _ = q_fly.TryEnqueue(&DispatcherQueueHandler::new(move || {
                         let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
-                        tray::show_and_restore(h);
-                        Ok(())
-                    }));
-                }),
-                on_toggle_topmost: Box::new(move || {
-                    let q = q_top.clone();
-                    let pin = pin.clone();
-                    let _ = q.TryEnqueue(&DispatcherQueueHandler::new(move || {
-                        let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
-                        let next = !tray::is_topmost(h);
-                        let _ = tray::set_topmost(h, next);
-                        if let Ok(value) = windows::Foundation::PropertyValue::CreateBoolean(next)
-                            .and_then(|v| v.cast::<windows::Foundation::IReference<bool>>())
-                        {
-                            let _ = pin.SetIsChecked(&value);
+                        let fly = slot.lock().unwrap().clone();
+                        if let Some(f) = fly {
+                            samp.wake_now();
+                            let snap = samp.snapshot();
+                            f.toggle(&snap, tray::is_topmost(h), &act);
+                        } else {
+                            tray::show_and_restore(h);
                         }
                         Ok(())
                     }));
                 }),
-                on_settings: Box::new(move || {
-                    let page = settings.clone();
-                    let _ = q_settings.TryEnqueue(&DispatcherQueueHandler::new(move || {
-                        tray::show_and_restore(windows::Win32::Foundation::HWND(hraw as *mut _));
-                        page.SetVisibility(naui_winui3::Microsoft::UI::Xaml::Visibility::Visible)
+                on_show_main: Box::new(move || {
+                    let slot = Arc::clone(&slot_show);
+                    let act = Arc::clone(&act_show);
+                    let sync = Arc::clone(&sync_show);
+                    let _ = q_show.TryEnqueue(&DispatcherQueueHandler::new(move || {
+                        let fly = slot.lock().unwrap().clone();
+                        if let Some(f) = fly {
+                            f.hide(&act);
+                        }
+                        let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
+                        tray::show_and_restore(h);
+                        sync();
+                        Ok(())
                     }));
                 }),
-                on_exit: Box::new(move || {
-                    let q = q_exit.clone();
-                    let window = win_exit.clone();
-                    let _ = q.TryEnqueue(&DispatcherQueueHandler::new(move || {
-                        let _ = window.Close();
+                on_visibility_changed: Box::new(move |_visible| {
+                    let sync = Arc::clone(&sync_vis);
+                    let _ = q_vis.TryEnqueue(&DispatcherQueueHandler::new(move || {
+                        sync();
                         Ok(())
                     }));
                 }),
             },
         )?;
-        // Keep the tray object alive for the window's lifetime by leaking into a static slot
-        // only once; Drop runs when the process exits.
         std::mem::forget(tray);
     }
 
-    // Event watcher: a second click on the shortcut activates the existing window.
+    // Event watcher: zero-CPU WaitForSingleObject(INFINITE) wakes existing window on second launch.
     {
         let q = queue.clone();
-        let watch_raw = hwnd.0 as isize;
+        let sync = Arc::clone(&sync_power_state);
         std::thread::spawn(move || {
             while instance.wait_for_show() {
-                let q = q.clone();
+                let sync2 = Arc::clone(&sync);
                 if q.TryEnqueue(&DispatcherQueueHandler::new(move || {
-                    let h = windows::Win32::Foundation::HWND(watch_raw as *mut core::ffi::c_void);
+                    let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
                     tray::show_and_restore(h);
+                    sync2();
                     Ok(())
-                })).is_err() {
+                }))
+                .is_err()
+                {
                     break;
                 }
             }
         });
     }
 
-    let timer = queue.CreateTimer()?;
-    timer.SetInterval(TimeSpan { Duration: 1_000 * 10_000 })?;
-    let timer_raw = hwnd.0 as isize;
-    timer.Tick(&TypedEventHandler::new(move |_timer, _args| {
-        let snap = sampler.snapshot();
-        tray::set_tray_tooltip(&format_tray(&snap));
-
-        if tray::is_visible(windows::Win32::Foundation::HWND(timer_raw as *mut core::ffi::c_void)) {
-            let live = snap.samples > 0 && snap.timestamp.elapsed() < Duration::from_secs(3);
-            handles.update(&snap, live);
-        } else {
-            handles.stop_motion();
-        }
-        Ok(())
-    }))?;
-    timer.Start()?;
-    std::mem::forget(timer);
+    // Active UI 1 s refresh tick (automatically stopped when hidden in tray).
+    {
+        let sampler = Arc::clone(&sampler);
+        let handles = Arc::clone(&handles);
+        let slot = Arc::clone(&flyout_slot);
+        let sync = Arc::clone(&sync_power_state);
+        timer.Tick(&TypedEventHandler::new(move |_timer, _args| {
+            let main_vis = tray::is_visible(windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void));
+            let fly_vis = slot.lock().unwrap().as_ref().map(|f| f.is_visible()).unwrap_or(false);
+            if !main_vis && !fly_vis {
+                sync();
+                return Ok(());
+            }
+            let snap = sampler.snapshot();
+            let live = snap.samples > 0 && snap.timestamp.elapsed() < Duration::from_secs(4);
+            if main_vis {
+                handles.update(&snap, live);
+            } else {
+                handles.stop_motion();
+            }
+            if fly_vis {
+                let fly = slot.lock().unwrap().clone();
+                if let Some(f) = fly {
+                    f.update(&snap);
+                }
+            }
+            Ok(())
+        }))?;
+        timer.Start()?;
+        std::mem::forget(timer);
+    }
 
     window.Activate()?;
     Ok(())
@@ -257,27 +430,37 @@ fn main() -> Result<()> {
     debug_log(&format!("dpi awareness={}", tray::process_dpi_awareness()));
     let instance = match tray::SingleInstance::acquire() {
         Some(i) => Arc::new(i),
-        None => { debug_log("second instance, exiting"); return Ok(()); }
+        None => {
+            debug_log("second instance, exiting");
+            return Ok(());
+        }
     };
     debug_log("instance acquired");
 
     let _dependency = match attach_windows_app_sdk() {
-        Ok(d) => { debug_log("bootstrap ok"); d }
-        Err(e) => { debug_log(&format!("bootstrap failed: {e:?}")); return Err(e); }
+        Ok(d) => {
+            debug_log("bootstrap ok");
+            d
+        }
+        Err(e) => {
+            debug_log(&format!("bootstrap failed: {e:?}"));
+            return Err(e);
+        }
     };
     if let Err(e) = init_apartment(ApartmentType::SingleThreaded) {
         debug_log(&format!("init_apartment failed: {e:?}"));
         return Err(e);
     }
     debug_log("apartment initialized");
-    let sampler = Arc::new(PowerSampler::start());
+
+    let initial_eco = EcoPolicy::from_key(&load_pref("eco_mode"));
+    let sampler = Arc::new(PowerSampler::start(initial_eco));
 
     debug_log("main: starting application");
     let result = Application::Start(&ApplicationInitializationCallback::new(move |_args| {
         debug_log("callback: composing application");
         match app::compose(Arc::clone(&instance), Arc::clone(&sampler)) {
             Ok(application) => {
-                // The composed Application must stay alive for the lifetime of the process.
                 std::mem::forget(application);
                 Ok(())
             }
