@@ -1096,10 +1096,16 @@ unsafe fn draw_bubble(p: &Painter, v: &FlyView, d: &UiData) {
         p.text(&num, 4.0, 13.0, 48.0, 20.0, 14.5, true, pal.text_primary, StringAlignmentCenter);
         p.text("W", 4.0, 32.0, 48.0, 11.0, 8.5, false, pal.text_secondary, StringAlignmentCenter);
     } else {
-        // Half tucked off-screen: show a small status indicator on the visible half.
-        let dot_x = if v.dock == DockEdge::Left { 40.0 } else { 16.0 };
-        p.fill_ellipse(dot_x, 28.0, 7.0, 7.0, pa(d.mode_color, 0x33));
-        p.fill_ellipse(dot_x, 28.0, 4.0, 4.0, d.mode_color);
+        // Half tucked off-screen: show the real-time power number on the visible half.
+        let num = if d.live {
+            format!("{:.1}", d.hero_w.abs())
+        } else {
+            "--".to_string()
+        };
+        // Docked left => visible half is bubble x in [28, 56]; docked right => [0, 28].
+        let text_x = if v.dock == DockEdge::Left { 28.0 } else { 0.0 };
+        p.text(&num, text_x, 14.0, 28.0, 16.0, 11.0, true, pal.text_primary, StringAlignmentCenter);
+        p.text("W", text_x, 30.0, 28.0, 11.0, 8.0, false, pal.text_secondary, StringAlignmentCenter);
     }
 }
 
