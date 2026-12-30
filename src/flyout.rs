@@ -638,6 +638,24 @@ impl TrayFlyout {
         (self.actions.on_visibility_changed)(true);
     }
 
+    /// Current widget form — used by the tray context menu to mark the active form.
+    pub fn current_form(&self) -> FlyForm {
+        self.inner.borrow().form
+    }
+
+    /// Show the flyout forced into `target` form (tray context menu:
+    /// 显示浮窗 / 显示迷你胶囊 / 显示悬浮球). No-op when already visible in that form.
+    pub fn show_form(&self, snap: &PowerSnapshot, target: FlyForm, actions: &FlyoutActions) {
+        {
+            let s = self.inner.borrow();
+            if s.visible && s.form == target {
+                return;
+            }
+        }
+        self.switch_form(target);
+        self.show(snap, false, actions);
+    }
+
     pub fn hide(&self, _actions: &FlyoutActions) {
         self.hide_internal();
     }
