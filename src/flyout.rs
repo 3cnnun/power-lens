@@ -1,15 +1,14 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
 use naui_winui3::Microsoft::UI::Windowing::{AppWindow, OverlappedPresenter};
-use naui_winui3::Microsoft::UI::Xaml::Controls::{Border, Button, FontIcon, Grid, TextBlock};
+use naui_winui3::Microsoft::UI::Xaml::Controls::{Border, Button, FontIcon, TextBlock};
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use naui_winui3::Microsoft::UI::Xaml::Media::SolidColorBrush;
 use naui_winui3::Microsoft::UI::Xaml::{FrameworkElement, RoutedEventHandler, UIElement, Visibility, Window};
 use naui_winui3::IWindowNative;
-use naui_winui3::Microsoft::UI::Xaml::Input::PointerEventHandler;
 use windows::Graphics::RectInt32;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
@@ -17,16 +16,16 @@ use windows::Win32::Graphics::Dwm::{
     DWMWCP_ROUND,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromPoint, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowLongPtrW, GetWindowRect, SendMessageW,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST,
-    HTCAPTION, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    WA_INACTIVE, WM_ACTIVATE, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_NCHITTEST, WM_NCLBUTTONDOWN,
-    WS_CAPTION, WS_EX_TOOLWINDOW, WS_POPUP, WS_THICKFRAME,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST,
+    HTCAPTION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    WA_INACTIVE, WM_ACTIVATE, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_NCLBUTTONDOWN,
+    WS_EX_TOOLWINDOW,
 };
 use windows_core::{HSTRING, Interface};
 
@@ -37,12 +36,16 @@ use crate::ui::{make_brush, mode_color, set_border_bg, set_border_stroke, set_te
 #[link(name = "user32")]
 unsafe extern "system" {
     fn ReleaseCapture();
+    fn GetAsyncKeyState(vkey: i32) -> i16;
 }
 
 const FLYOUT_XAML: &str = include_str!("flyout.xaml");
 const FLY_BARS: usize = 16;
 const FLYOUT_W_DIP: i32 = 344;
 const FLYOUT_H_DIP: i32 = 434;
+
+/// Active flyout window handle shared with the gesture watcher thread.
+static FLYOUT_ACTIVE_HWND: AtomicIsize = AtomicIsize::new(0);
 
 struct FlyoutHook {
     on_blur: Box<dyn Fn() + Send>,
@@ -80,19 +83,6 @@ unsafe extern "system" fn flyout_subclass_proc(
             }
             return LRESULT(0);
         }
-    } else if msg == WM_NCHITTEST && pinned {
-        // Make the header band draggable like a caption while pinned.
-        let raw = lparam.0 as i32;
-        let mut pt = POINT {
-            x: (raw & 0xFFFF) as i16 as i32,
-            y: ((raw >> 16) & 0xFFFF) as i16 as i32,
-        };
-        if ScreenToClient(hwnd, &mut pt).as_bool() {
-            let dpi = GetDpiForWindow(hwnd).max(96) as i32;
-            if pt.y >= 0 && pt.y <= 48 * dpi / 96 {
-                return LRESULT(HTCAPTION as isize);
-            }
-        }
     } else if msg == WM_EXITSIZEMOVE && pinned {
         let mut r = RECT::default();
         if GetWindowRect(hwnd, &mut r).is_ok() {
@@ -100,6 +90,27 @@ unsafe extern "system" fn flyout_subclass_proc(
         }
     }
     DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+unsafe fn style_tool_window(hwnd: HWND) {
+    // Do not modify GWL_STYLE: WinUI's XAML Island relies on the presenter-managed
+    // frame to re-measure on AppWindow::MoveAndResize. Only hide from the taskbar.
+    let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0) as isize);
+    let dark: i32 = 1;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_USE_IMMERSIVE_DARK_MODE,
+        &dark as *const _ as *const core::ffi::c_void,
+        std::mem::size_of_val(&dark) as u32,
+    );
+    let pref = DWMWCP_ROUND;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_WINDOW_CORNER_PREFERENCE,
+        &pref as *const _ as *const core::ffi::c_void,
+        std::mem::size_of_val(&pref) as u32,
+    );
 }
 
 pub struct FlyoutActions {
@@ -157,6 +168,8 @@ pub struct TrayFlyout {
     bars: Vec<Border>,
     pin_text: TextBlock,
 
+    last_snap: Mutex<Option<PowerSnapshot>>,
+
     brush_teal: SolidColorBrush,
     brush_cyan: SolidColorBrush,
     brush_amber: SolidColorBrush,
@@ -194,37 +207,7 @@ impl TrayFlyout {
         }
 
         let hwnd = unsafe { window.cast::<IWindowNative>()?.WindowHandle()? };
-        unsafe {
-            // Strip native caption/thick-frame & mark as tool window so no "WinUI Desktop" bar ever appears.
-            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
-            let clean_style = (style & !(WS_CAPTION.0 | WS_THICKFRAME.0)) | WS_POPUP.0;
-            SetWindowLongPtrW(hwnd, GWL_STYLE, clean_style as isize);
-            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0) as isize);
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-            );
-            let dark: i32 = 1;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                &dark as *const _ as *const core::ffi::c_void,
-                std::mem::size_of_val(&dark) as u32,
-            );
-            let pref = DWMWCP_ROUND;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE,
-                &pref as *const _ as *const core::ffi::c_void,
-                std::mem::size_of_val(&pref) as u32,
-            );
-        }
+        unsafe { style_tool_window(hwnd); }
 
         let visible = Arc::new(AtomicBool::new(false));
         let last_hidden = Arc::new(Mutex::new(None));
@@ -286,6 +269,7 @@ impl TrayFlyout {
             wave_stats: find!("FlyWaveStats", TextBlock),
             bars,
             pin_text: pin_text.clone(),
+            last_snap: Mutex::new(None),
             brush_teal: make_brush(0xCC2DD4BF)?,
             brush_cyan: make_brush(0xCC38BDF8)?,
             brush_amber: make_brush(0xCCF59E0B)?,
@@ -333,27 +317,61 @@ impl TrayFlyout {
             }))?;
         }
 
-        // Draggable header when pinned: use XAML pointer events (WinUI routes mouse
-        // input to the XAML island rather than the top-level subclass window).
+        // Global Win32 gesture watcher:
+        //  - when pinned, drag the window border to resize (like the main window)
+        //  - when pinned, long-press (400 ms) on the header / pill to drag
+        // WinUI's XAML Island does not reliably route pointer events to the top-level subclass.
         {
-            let f = Arc::clone(&flyout);
-            let hraw = hwnd.0 as isize;
-            find!("FlyDragHandle", Grid)
-                .PointerPressed(&PointerEventHandler::new(move |_, _| {
-                    if !f.is_pinned() {
-                        return Ok(());
+            std::thread::spawn(move || {
+                let mut held: Option<(Instant, i32, i32)> = None;
+                loop {
+                    std::thread::sleep(Duration::from_millis(60));
+                    if !FLYOUT_PINNED.load(Ordering::Relaxed)
+                        || unsafe { GetAsyncKeyState(0x01) } >= 0
+                    {
+                        held = None;
+                        continue;
                     }
+                    let active = FLYOUT_ACTIVE_HWND.load(Ordering::Relaxed);
+                    if active == 0 {
+                        continue;
+                    }
+                    let h = HWND(active as *mut core::ffi::c_void);
+                    let mut pt = POINT::default();
+                    let mut r = RECT::default();
                     unsafe {
-                        let _ = ReleaseCapture();
-                        let _ = SendMessageW(
-                            HWND(hraw as *mut core::ffi::c_void),
-                            WM_NCLBUTTONDOWN,
-                            Some(windows::Win32::Foundation::WPARAM(HTCAPTION as usize)),
-                            Some(windows::Win32::Foundation::LPARAM(0)),
-                        );
+                        if GetCursorPos(&mut pt).is_err() || GetWindowRect(h, &mut r).is_err() {
+                            continue;
+                        }
                     }
-                    Ok(())
-                }))?;
+                    if pt.x < r.left || pt.x >= r.right || pt.y < r.top || pt.y >= r.bottom {
+                        held = None;
+                        continue;
+                    }
+                    let dpi = unsafe { GetDpiForWindow(h) }.max(96) as i32;
+                    if pt.y > r.top + 48 * dpi / 96 {
+                        held = None;
+                        continue;
+                    }
+                    match held {
+                        Some((t, sx, sy)) if (pt.x - sx).abs() <= 6 && (pt.y - sy).abs() <= 6 => {
+                            if t.elapsed() >= Duration::from_millis(400) {
+                                unsafe {
+                                    let _ = ReleaseCapture();
+                                    let _ = SendMessageW(
+                                        h,
+                                        WM_NCLBUTTONDOWN,
+                                        Some(windows::Win32::Foundation::WPARAM(HTCAPTION as usize)),
+                                        Some(windows::Win32::Foundation::LPARAM(0)),
+                                    );
+                                }
+                                held = None;
+                            }
+                        }
+                        _ => held = Some((Instant::now(), pt.x, pt.y)),
+                    }
+                }
+            });
         }
 
         // Subclass for instant auto-dismiss when clicking anywhere outside or pressing Escape.
@@ -475,6 +493,7 @@ impl TrayFlyout {
 
     pub fn show(&self, snap: &PowerSnapshot, _pinned: bool, actions: &FlyoutActions) {
         let pinned = self.is_pinned();
+        FLYOUT_ACTIVE_HWND.store(self.hwnd_raw, Ordering::SeqCst);
         self.set_pinned(pinned);
         self.update(snap);
         let mut rect = self.compute_anchor_rect();
@@ -494,21 +513,7 @@ impl TrayFlyout {
                 let _ = presenter.SetBorderAndTitleBar(false, false);
                 let _ = presenter.SetIsAlwaysOnTop(true);
             }
-            unsafe {
-                let h = self.hwnd();
-                let style = GetWindowLongPtrW(h, GWL_STYLE) as u32;
-                let clean = (style & !(WS_CAPTION.0 | WS_THICKFRAME.0)) | WS_POPUP.0;
-                SetWindowLongPtrW(h, GWL_STYLE, clean as isize);
-                let _ = SetWindowPos(
-                    h,
-                    None,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                );
-            }
+            unsafe { style_tool_window(self.hwnd()); }
             let _ = self.app_window.MoveAndResize(rect);
         } else {
             let _ = self.app_window.Show();
@@ -544,8 +549,9 @@ impl TrayFlyout {
                 windows::Win32::Foundation::RECT { left: 0, top: 0, right: 1920, bottom: 1040 }
             };
             let dpi = GetDpiForWindow(self.hwnd()).max(96) as i32;
-            let w = FLYOUT_W_DIP * dpi / 96;
-            let h = FLYOUT_H_DIP * dpi / 96;
+            let (wd, hd) = (FLYOUT_W_DIP, FLYOUT_H_DIP);
+            let w = wd * dpi / 96;
+            let h = hd * dpi / 96;
             let margin = 12 * dpi / 96;
 
             // Anchor cleanly near the tray icon X, clamped strictly inside the monitor's work area.
@@ -566,6 +572,8 @@ impl TrayFlyout {
     }
 
     pub fn update(&self, s: &PowerSnapshot) {
+        *self.last_snap.lock().unwrap() = Some(s.clone());
+        let bar_max = 288.0;
         let est = &s.estimate;
         let m_color = mode_color(s.mode);
         let discharging = matches!(s.mode, PowerMode::Discharging | PowerMode::Hybrid);
@@ -592,7 +600,7 @@ impl TrayFlyout {
         set_text_color(&self.tier_text, l_color);
         set_text(&self.tier_text, load_tier_label(system_load_w));
         set_border_bg(&self.gauge_fill, l_color);
-        let _ = self.gauge_fill.SetWidth(((hero_w / 100.0).clamp(0.0, 1.0) * 288.0).max(3.0));
+        let _ = self.gauge_fill.SetWidth(((hero_w / 100.0).clamp(0.0, 1.0) * bar_max).max(3.0));
 
         if discharging {
             set_text(&self.hero_label, "整机实时输出（电池实测）");
@@ -669,10 +677,10 @@ impl TrayFlyout {
         let non_dgpu_rest = (est.rest_w - est.dgpu_w).max(0.0);
         set_text(&self.pkg_label, &format!("{}（CPU {:.1} / 核显 {:.1}）", s.platform.label(), s.cpu_w, s.gpu_w));
         set_text(&self.pkg_val, &format!("{:.1} W", s.package_w));
-        let _ = self.pkg_bar.SetWidth(((s.package_w / denom).clamp(0.0, 1.0) * 288.0).max(if s.package_w > 0.1 { 3.0 } else { 0.0 }));
+        let _ = self.pkg_bar.SetWidth(((s.package_w / denom).clamp(0.0, 1.0) * bar_max).max(if s.package_w > 0.1 { 3.0 } else { 0.0 }));
 
         set_text(&self.rest_val, &format!("≈{:.1} W", non_dgpu_rest));
-        let _ = self.rest_bar.SetWidth(((non_dgpu_rest / denom).clamp(0.0, 1.0) * 288.0).max(if non_dgpu_rest > 0.1 { 3.0 } else { 0.0 }));
+        let _ = self.rest_bar.SetWidth(((non_dgpu_rest / denom).clamp(0.0, 1.0) * bar_max).max(if non_dgpu_rest > 0.1 { 3.0 } else { 0.0 }));
 
         if s.dgpu_active {
             set_text(&self.dgpu_label, &format!("NVIDIA 独显（负载 {}%）", s.dgpu_util));
@@ -680,7 +688,7 @@ impl TrayFlyout {
                 &self.dgpu_val,
                 &if est.dgpu_measured { format!("实测 {:.1} W", est.dgpu_w) } else { format!("≈{:.1} W", est.dgpu_w) },
             );
-            let _ = self.dgpu_bar.SetWidth(((est.dgpu_w / denom).clamp(0.0, 1.0) * 288.0).max(4.0));
+            let _ = self.dgpu_bar.SetWidth(((est.dgpu_w / denom).clamp(0.0, 1.0) * bar_max).max(4.0));
         } else {
             set_text(&self.dgpu_label, "NVIDIA 独显（深度休眠）");
             set_text(&self.dgpu_val, "0.0 W");

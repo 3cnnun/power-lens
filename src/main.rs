@@ -198,19 +198,14 @@ pub(crate) fn run_window(
         })
     };
 
-    // Pin button in main window title bar
+    // Pin button in main window title bar (only affects the main window)
     {
         let pin = handles.pin_button.clone();
-        let slot = Arc::clone(&flyout_slot);
         let clicked = pin.clone();
         pin.Click(&RoutedEventHandler::new(move |_, _| {
             let checked = clicked.IsChecked().ok().and_then(|v| v.Value().ok()).unwrap_or(false);
             let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
             let _ = tray::set_topmost(h, checked);
-            let fly = slot.lock().unwrap().clone();
-            if let Some(f) = fly {
-                f.set_pinned(checked);
-            }
             Ok(())
         }))?;
     }
@@ -248,18 +243,10 @@ pub(crate) fn run_window(
             })
         },
         on_toggle_pin: {
-            let pin = handles.pin_button.clone();
             let slot = Arc::clone(&flyout_slot);
             Box::new(move || {
-                let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
                 let fly = slot.lock().unwrap().clone();
-                let next = fly.as_ref().map(|f| !f.is_pinned()).unwrap_or_else(|| !tray::is_topmost(h));
-                let _ = tray::set_topmost(h, next);
-                if let Ok(value) = windows::Foundation::PropertyValue::CreateBoolean(next)
-                    .and_then(|v| v.cast::<windows::Foundation::IReference<bool>>())
-                {
-                    let _ = pin.SetIsChecked(&value);
-                }
+                let next = fly.as_ref().map(|f| !f.is_pinned()).unwrap_or(false);
                 if let Some(f) = fly {
                     f.set_pinned(next);
                 }
