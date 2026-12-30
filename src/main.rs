@@ -5,6 +5,7 @@ mod battery_ioctl;
 mod emi;
 mod estimator;
 mod flyout;
+mod flyout_view;
 mod nvml;
 mod sampler;
 mod source;
