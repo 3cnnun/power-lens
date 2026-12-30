@@ -4,33 +4,40 @@ use std::time::Instant;
 
 use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
 use naui_winui3::Microsoft::UI::Windowing::{AppWindow, OverlappedPresenter};
-use naui_winui3::Microsoft::UI::Xaml::Controls::{Border, Button, FontIcon, TextBlock};
+use naui_winui3::Microsoft::UI::Xaml::Controls::{Border, Button, FontIcon, Grid, TextBlock};
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use naui_winui3::Microsoft::UI::Xaml::Media::SolidColorBrush;
 use naui_winui3::Microsoft::UI::Xaml::{FrameworkElement, RoutedEventHandler, UIElement, Visibility, Window};
 use naui_winui3::IWindowNative;
+use naui_winui3::Microsoft::UI::Xaml::Input::PointerEventHandler;
 use windows::Graphics::RectInt32;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_ROUND,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    GetMonitorInfoW, MonitorFromPoint, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    GWL_EXSTYLE, GWL_STYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, WA_INACTIVE, WM_ACTIVATE, WM_KEYDOWN, WS_CAPTION, WS_EX_TOOLWINDOW,
-    WS_POPUP, WS_THICKFRAME,
+    GetCursorPos, GetWindowLongPtrW, GetWindowRect, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST,
+    HTCAPTION, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    WA_INACTIVE, WM_ACTIVATE, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_NCHITTEST, WM_NCLBUTTONDOWN,
+    WS_CAPTION, WS_EX_TOOLWINDOW, WS_POPUP, WS_THICKFRAME,
 };
 use windows_core::{HSTRING, Interface};
 
 use crate::sampler::{PowerMode, PowerSnapshot};
 use crate::theme::{format_duration_hours, load_color, load_tier_label, FestiveKind, ThemeId};
 use crate::ui::{make_brush, mode_color, set_border_bg, set_border_stroke, set_text, set_text_color};
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn ReleaseCapture();
+}
 
 const FLYOUT_XAML: &str = include_str!("flyout.xaml");
 const FLY_BARS: usize = 16;
@@ -46,6 +53,9 @@ unsafe impl Send for SendHook {}
 unsafe impl Sync for SendHook {}
 
 static FLYOUT_HOOK: Mutex<SendHook> = Mutex::new(SendHook(None));
+/// When pinned, the flyout stays visible on blur/Escape and keeps its drag position.
+static FLYOUT_PINNED: AtomicBool = AtomicBool::new(false);
+static FLYOUT_CUSTOM_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 
 unsafe extern "system" fn flyout_subclass_proc(
     hwnd: HWND,
@@ -55,18 +65,39 @@ unsafe extern "system" fn flyout_subclass_proc(
     _id: usize,
     _data: usize,
 ) -> LRESULT {
+    let pinned = FLYOUT_PINNED.load(Ordering::Relaxed);
     if msg == WM_ACTIVATE {
         let state = (wparam.0 & 0xFFFF) as u32;
-        if state == WA_INACTIVE {
+        if state == WA_INACTIVE && !pinned {
             if let Some(hook) = FLYOUT_HOOK.lock().unwrap().0.as_ref() {
                 (hook.on_blur)();
             }
         }
     } else if msg == WM_KEYDOWN && (wparam.0 as u32) == 0x1B {
-        if let Some(hook) = FLYOUT_HOOK.lock().unwrap().0.as_ref() {
-            (hook.on_blur)();
+        if !pinned {
+            if let Some(hook) = FLYOUT_HOOK.lock().unwrap().0.as_ref() {
+                (hook.on_blur)();
+            }
+            return LRESULT(0);
         }
-        return LRESULT(0);
+    } else if msg == WM_NCHITTEST && pinned {
+        // Make the header band draggable like a caption while pinned.
+        let raw = lparam.0 as i32;
+        let mut pt = POINT {
+            x: (raw & 0xFFFF) as i16 as i32,
+            y: ((raw >> 16) & 0xFFFF) as i16 as i32,
+        };
+        if ScreenToClient(hwnd, &mut pt).as_bool() {
+            let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+            if pt.y >= 0 && pt.y <= 48 * dpi / 96 {
+                return LRESULT(HTCAPTION as isize);
+            }
+        }
+    } else if msg == WM_EXITSIZEMOVE && pinned {
+        let mut r = RECT::default();
+        if GetWindowRect(hwnd, &mut r).is_ok() {
+            *FLYOUT_CUSTOM_POS.lock().unwrap() = Some((r.left, r.top));
+        }
     }
     DefSubclassProc(hwnd, msg, wparam, lparam)
 }
@@ -302,6 +333,29 @@ impl TrayFlyout {
             }))?;
         }
 
+        // Draggable header when pinned: use XAML pointer events (WinUI routes mouse
+        // input to the XAML island rather than the top-level subclass window).
+        {
+            let f = Arc::clone(&flyout);
+            let hraw = hwnd.0 as isize;
+            find!("FlyDragHandle", Grid)
+                .PointerPressed(&PointerEventHandler::new(move |_, _| {
+                    if !f.is_pinned() {
+                        return Ok(());
+                    }
+                    unsafe {
+                        let _ = ReleaseCapture();
+                        let _ = SendMessageW(
+                            HWND(hraw as *mut core::ffi::c_void),
+                            WM_NCLBUTTONDOWN,
+                            Some(windows::Win32::Foundation::WPARAM(HTCAPTION as usize)),
+                            Some(windows::Win32::Foundation::LPARAM(0)),
+                        );
+                    }
+                    Ok(())
+                }))?;
+        }
+
         // Subclass for instant auto-dismiss when clicking anywhere outside or pressing Escape.
         {
             let f = Arc::clone(&flyout);
@@ -336,6 +390,40 @@ impl TrayFlyout {
 
     pub fn set_pin_state(&self, pinned: bool) {
         set_text(&self.pin_text, if pinned { "已置顶" } else { "置顶" });
+    }
+
+    pub fn is_pinned(&self) -> bool {
+        FLYOUT_PINNED.load(Ordering::Relaxed)
+    }
+
+    /// Pin the flyout itself: keep it visible on blur, stay topmost, and allow dragging.
+    pub fn set_pinned(&self, pinned: bool) {
+        FLYOUT_PINNED.store(pinned, Ordering::SeqCst);
+        self.set_pin_state(pinned);
+        if pinned {
+            if self.is_visible() && FLYOUT_CUSTOM_POS.lock().unwrap().is_none() {
+                let mut r = RECT::default();
+                if unsafe { GetWindowRect(self.hwnd(), &mut r) }.is_ok() {
+                    *FLYOUT_CUSTOM_POS.lock().unwrap() = Some((r.left, r.top));
+                }
+            }
+            if let Ok(presenter) = self.app_window.Presenter().and_then(|p| p.cast::<OverlappedPresenter>()) {
+                let _ = presenter.SetIsAlwaysOnTop(true);
+            }
+            unsafe {
+                let _ = SetWindowPos(
+                    self.hwnd(),
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+        } else {
+            *FLYOUT_CUSTOM_POS.lock().unwrap() = None;
+        }
     }
 
     pub fn apply_theme(&self, theme: ThemeId) {
@@ -385,10 +473,19 @@ impl TrayFlyout {
         self.show(snap, pinned, actions);
     }
 
-    pub fn show(&self, snap: &PowerSnapshot, pinned: bool, actions: &FlyoutActions) {
-        self.set_pin_state(pinned);
+    pub fn show(&self, snap: &PowerSnapshot, _pinned: bool, actions: &FlyoutActions) {
+        let pinned = self.is_pinned();
+        self.set_pinned(pinned);
         self.update(snap);
-        let rect = self.compute_anchor_rect();
+        let mut rect = self.compute_anchor_rect();
+        if pinned {
+            if let Some((x, y)) = *FLYOUT_CUSTOM_POS.lock().unwrap() {
+                rect.X = x;
+                rect.Y = y;
+            } else {
+                *FLYOUT_CUSTOM_POS.lock().unwrap() = Some((rect.X, rect.Y));
+            }
+        }
         let _ = self.app_window.MoveAndResize(rect);
         // WinUI 3 requires Window::Activate() to initialize and render its XAML Island!
         if !self.activated_once.swap(true, Ordering::SeqCst) {
