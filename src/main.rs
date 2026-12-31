@@ -33,10 +33,11 @@ use theme::{load_pref, ThemeId};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::RectInt32;
 use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, MF_CHECKED,
-    MF_SEPARATOR, MF_STRING, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TrackPopupMenu,
+    MF_SEPARATOR, MF_STRING, PostMessageW, SetForegroundWindow, SM_CXSCREEN, SM_CYSCREEN,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
 };
 use windows::core::{PCWSTR, w};
 use windows_core::{HSTRING, Interface, Result};
@@ -124,9 +125,27 @@ pub(crate) fn run_window(
     let root = root_value.cast::<naui_winui3::Microsoft::UI::Xaml::FrameworkElement>()?;
 
     let flyout_slot: Arc<Mutex<Option<Arc<flyout::TrayFlyout>>>> = Arc::new(Mutex::new(None));
+    let hwnd_slot: Arc<Mutex<isize>> = Arc::new(Mutex::new(0));
+    let sync_caption_theme = |raw_hwnd: isize, is_light: bool| {
+        if raw_hwnd != 0 {
+            let h = windows::Win32::Foundation::HWND(raw_hwnd as *mut core::ffi::c_void);
+            let dark: i32 = if is_light { 0 } else { 1 };
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    h,
+                    DWMWA_USE_IMMERSIVE_DARK_MODE,
+                    &dark as *const _ as *const core::ffi::c_void,
+                    std::mem::size_of_val(&dark) as u32,
+                );
+            }
+        }
+    };
     let on_theme_change: Arc<dyn Fn(ThemeId) + Send + Sync> = {
         let slot = Arc::clone(&flyout_slot);
+        let hslot = Arc::clone(&hwnd_slot);
         Arc::new(move |theme_id| {
+            let raw = *hslot.lock().unwrap();
+            sync_caption_theme(raw, theme_id.palette().is_light);
             let fly = slot.lock().unwrap().clone();
             if let Some(f) = fly {
                 f.apply_theme(theme_id);
@@ -165,6 +184,9 @@ pub(crate) fn run_window(
 
     let hwnd = unsafe { window.cast::<IWindowNative>()?.WindowHandle()? };
     let hraw = hwnd.0 as isize;
+    *hwnd_slot.lock().unwrap() = hraw;
+    let initial_theme = ThemeId::from_key(&load_pref("palette"));
+    sync_caption_theme(hraw, initial_theme.palette().is_light);
     let queue = DispatcherQueue::GetForCurrentThread()?;
     let quitting = Arc::new(AtomicBool::new(false));
 
@@ -287,7 +309,6 @@ pub(crate) fn run_window(
         },
     });
 
-    let initial_theme = ThemeId::from_key(&load_pref("palette"));
     match flyout::TrayFlyout::create(queue.clone(), initial_theme, Arc::clone(&flyout_actions)) {
         Ok(f) => {
             *flyout_slot.lock().unwrap() = Some(f);
@@ -372,6 +393,7 @@ pub(crate) fn run_window(
                             let Ok(menu) = CreatePopupMenu() else {
                                 return Ok(());
                             };
+                            let _ = SetForegroundWindow(h);
                             let check = |on: bool| {
                                 if on {
                                     MF_STRING | MF_CHECKED
@@ -460,6 +482,12 @@ pub(crate) fn run_window(
                         Ok(())
                     }));
                 }),
+                on_power_change: {
+                    let samp_pwr = Arc::clone(&sampler);
+                    Box::new(move || {
+                        samp_pwr.notify_power_change();
+                    })
+                },
             },
         )?;
         std::mem::forget(tray);
@@ -560,7 +588,9 @@ fn main() -> Result<()> {
     debug_log("apartment initialized");
 
     let initial_eco = EcoPolicy::from_key(&load_pref("eco_mode"));
-    let sampler = Arc::new(PowerSampler::start(initial_eco));
+    // Default OFF: calm digital-charger steady-state power readout unless user enables realtime 1s refresh.
+    let initial_realtime = load_pref("realtime_refresh").trim() == "on";
+    let sampler = Arc::new(PowerSampler::start(initial_eco, initial_realtime));
 
     debug_log("main: starting application");
     let result = Application::Start(&ApplicationInitializationCallback::new(move |_args| {

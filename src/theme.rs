@@ -10,30 +10,36 @@ pub enum FestiveKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeId {
-    Obsidian,
-    Midnight,
-    Emerald,
-    Graphite,
+    MorandiMist,
+    MorandiOat,
+    MorandiSage,
+    MorandiRose,
+    MorandiClay,
+    MacGraphite,
     Christmas,
     SpringFestival,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 6] = [
-        ThemeId::Obsidian,
-        ThemeId::Midnight,
-        ThemeId::Emerald,
-        ThemeId::Graphite,
+    pub const ALL: [ThemeId; 8] = [
+        ThemeId::MorandiMist,
+        ThemeId::MorandiOat,
+        ThemeId::MorandiSage,
+        ThemeId::MorandiRose,
+        ThemeId::MorandiClay,
+        ThemeId::MacGraphite,
         ThemeId::Christmas,
         ThemeId::SpringFestival,
     ];
 
     pub fn key(self) -> &'static str {
         match self {
-            ThemeId::Obsidian => "obsidian",
-            ThemeId::Midnight => "midnight",
-            ThemeId::Emerald => "emerald",
-            ThemeId::Graphite => "graphite",
+            ThemeId::MorandiMist => "morandi_mist",
+            ThemeId::MorandiOat => "morandi_oat",
+            ThemeId::MorandiSage => "morandi_sage",
+            ThemeId::MorandiRose => "morandi_rose",
+            ThemeId::MorandiClay => "morandi_clay",
+            ThemeId::MacGraphite => "mac_graphite",
             ThemeId::Christmas => "christmas",
             ThemeId::SpringFestival => "spring",
         }
@@ -41,21 +47,26 @@ impl ThemeId {
 
     pub fn from_key(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
-            "midnight" | "ocean" => ThemeId::Midnight,
-            "emerald" | "pine" => ThemeId::Emerald,
-            "graphite" | "slate" => ThemeId::Graphite,
+            "morandi_oat" | "oat" => ThemeId::MorandiOat,
+            "morandi_sage" | "sage" | "emerald" | "pine" => ThemeId::MorandiSage,
+            "morandi_rose" | "rose" => ThemeId::MorandiRose,
+            "morandi_clay" | "clay" => ThemeId::MorandiClay,
+            "mac_graphite" | "graphite" | "slate" => ThemeId::MacGraphite,
             "christmas" => ThemeId::Christmas,
             "spring" | "cny" => ThemeId::SpringFestival,
-            _ => ThemeId::Obsidian,
+            "morandi_mist" | "mist" | "obsidian" | "midnight" | "ocean" => ThemeId::MorandiMist,
+            _ => ThemeId::MorandiMist,
         }
     }
 
     pub fn button_name(self) -> &'static str {
         match self {
-            ThemeId::Obsidian => "ThemeObsidian",
-            ThemeId::Midnight => "ThemeMidnight",
-            ThemeId::Emerald => "ThemeEmerald",
-            ThemeId::Graphite => "ThemeGraphite",
+            ThemeId::MorandiMist => "ThemeMist",
+            ThemeId::MorandiOat => "ThemeOat",
+            ThemeId::MorandiSage => "ThemeSage",
+            ThemeId::MorandiRose => "ThemeRose",
+            ThemeId::MorandiClay => "ThemeClay",
+            ThemeId::MacGraphite => "ThemeGraphite",
             ThemeId::Christmas => "ThemeChristmas",
             ThemeId::SpringFestival => "ThemeSpring",
         }
@@ -63,145 +74,253 @@ impl ThemeId {
 
     pub fn palette(self) -> ThemePalette {
         match self {
-            ThemeId::Obsidian => ThemePalette {
+            // 1. Morandi Mist Blue (Default matte dark macOS)
+            ThemeId::MorandiMist => ThemePalette {
                 id: self,
+                is_light: false,
                 festive: FestiveKind::None,
                 festive_badge: "",
-                window_bg: 0xFF0B0F17,
-                surface_bg: 0xFF101622,
-                surface_border: 0xFF212D40,
-                card_bg: 0xFF151D2C,
-                card_border: 0xFF26344A,
-                subcard_bg: 0xFF111825,
-                track_bg: 0xFF222E42,
-                drawer_bg: 0xFF111824,
-                drawer_border: 0xFF2B3A52,
-                flyout_bg: 0xFF121824,
-                flyout_border: 0xFF2B3B52,
-                accent_primary: 0xFF38BDF8,
-                accent_battery: 0xFF34D399,
-                accent_rest: 0xFF818CF8,
-                accent_gold: 0xFF38BDF8,
-                text_primary: 0xFFF1F5F9,
-                text_secondary: 0xFF94A3B8,
-                text_muted: 0xFF64748B,
+                window_bg: 0xFF1A1F26,
+                surface_bg: 0xFF20262E,
+                surface_border: 0xFF313A46,
+                card_bg: 0xFF272E38,
+                card_border: 0xFF374250,
+                subcard_bg: 0xFF1D232B,
+                track_bg: 0xFF343E4B,
+                drawer_bg: 0xFF1E242C,
+                drawer_border: 0xFF384352,
+                flyout_bg: 0xFF20262E,
+                flyout_border: 0xFF384352,
+                button_bg: 0xFF2E3642,
+                button_hover_bg: 0xFF384250,
+                button_border: 0xFF424E5E,
+                divider: 0xFF303945,
+                battery_shell_bg: 0xFF181D24,
+                battery_shell_border: 0xFF6B7B8E,
+                accent_primary: 0xFF83A8C7,
+                accent_battery: 0xFF7DB59D,
+                accent_rest: 0xFFA29EC4,
+                accent_gold: 0xFF83A8C7,
+                text_primary: 0xFFEDF1F5,
+                text_secondary: 0xFFA2AEBC,
+                text_muted: 0xFF7A8796,
             },
-            ThemeId::Midnight => ThemePalette {
+            // 2. Morandi Oat (Matte Warm Light macOS Sequoia style)
+            ThemeId::MorandiOat => ThemePalette {
                 id: self,
+                is_light: true,
                 festive: FestiveKind::None,
                 festive_badge: "",
-                window_bg: 0xFF091020,
-                surface_bg: 0xFF0E1830,
-                surface_border: 0xFF203356,
-                card_bg: 0xFF14223E,
-                card_border: 0xFF273E68,
-                subcard_bg: 0xFF0F1B33,
-                track_bg: 0xFF1F3254,
-                drawer_bg: 0xFF0F1A32,
-                drawer_border: 0xFF2C4572,
-                flyout_bg: 0xFF101C34,
-                flyout_border: 0xFF2B426E,
-                accent_primary: 0xFF60A5FA,
-                accent_battery: 0xFF34D399,
-                accent_rest: 0xFFA78BFA,
-                accent_gold: 0xFF60A5FA,
-                text_primary: 0xFFF1F6FF,
-                text_secondary: 0xFF9AB0CE,
-                text_muted: 0xFF6B84A6,
+                window_bg: 0xFFEFECE6,
+                surface_bg: 0xFFF7F5F0,
+                surface_border: 0xFFDCD6CC,
+                card_bg: 0xFFFFFFFF,
+                card_border: 0xFFE2DDD4,
+                subcard_bg: 0xFFF3F0EA,
+                track_bg: 0xFFE5E0D7,
+                drawer_bg: 0xFFF7F5F0,
+                drawer_border: 0xFFD6CFC4,
+                flyout_bg: 0xFFF7F5F0,
+                flyout_border: 0xFFD3CCC0,
+                button_bg: 0xFFECE8E0,
+                button_hover_bg: 0xFFE2DDD3,
+                button_border: 0xFFD3CCC0,
+                divider: 0xFFE3DDD3,
+                battery_shell_bg: 0xFFF2EFE9,
+                battery_shell_border: 0xFF8A8378,
+                accent_primary: 0xFF4F7694,
+                accent_battery: 0xFF4C8A70,
+                accent_rest: 0xFF83718C,
+                accent_gold: 0xFF4F7694,
+                text_primary: 0xFF252320,
+                text_secondary: 0xFF666057,
+                text_muted: 0xFF8C857A,
             },
-            ThemeId::Emerald => ThemePalette {
+            // 3. Morandi Sage (Muted Eucalyptus Dark)
+            ThemeId::MorandiSage => ThemePalette {
                 id: self,
+                is_light: false,
                 festive: FestiveKind::None,
                 festive_badge: "",
-                window_bg: 0xFF081416,
-                surface_bg: 0xFF0D1D20,
-                surface_border: 0xFF1D3A3F,
-                card_bg: 0xFF12272B,
-                card_border: 0xFF24484E,
-                subcard_bg: 0xFF0E1F23,
-                track_bg: 0xFF1D393E,
-                drawer_bg: 0xFF0D1E22,
-                drawer_border: 0xFF274E55,
-                flyout_bg: 0xFF0E2024,
-                flyout_border: 0xFF274D54,
-                accent_primary: 0xFF2DD4BF,
-                accent_battery: 0xFF4ADE80,
-                accent_rest: 0xFF60A5FA,
-                accent_gold: 0xFF2DD4BF,
-                text_primary: 0xFFF0FAF9,
-                text_secondary: 0xFF92B6BA,
-                text_muted: 0xFF61898E,
+                window_bg: 0xFF18201D,
+                surface_bg: 0xFF1E2824,
+                surface_border: 0xFF2F3F39,
+                card_bg: 0xFF25312C,
+                card_border: 0xFF364841,
+                subcard_bg: 0xFF1B2420,
+                track_bg: 0xFF31423B,
+                drawer_bg: 0xFF1D2723,
+                drawer_border: 0xFF374942,
+                flyout_bg: 0xFF1E2824,
+                flyout_border: 0xFF364841,
+                button_bg: 0xFF2C3A34,
+                button_hover_bg: 0xFF35453E,
+                button_border: 0xFF41544C,
+                divider: 0xFF2D3C36,
+                battery_shell_bg: 0xFF161E1B,
+                battery_shell_border: 0xFF6B857A,
+                accent_primary: 0xFF87B5A2,
+                accent_battery: 0xFF93BF9F,
+                accent_rest: 0xFFC5B193,
+                accent_gold: 0xFF87B5A2,
+                text_primary: 0xFFEEF4F1,
+                text_secondary: 0xFF9EB3AA,
+                text_muted: 0xFF748B82,
             },
-            ThemeId::Graphite => ThemePalette {
+            // 4. Morandi Dusty Rose (Muted Mauve Charcoal)
+            ThemeId::MorandiRose => ThemePalette {
                 id: self,
+                is_light: false,
                 festive: FestiveKind::None,
                 festive_badge: "",
-                window_bg: 0xFF101013,
-                surface_bg: 0xFF17171C,
-                surface_border: 0xFF2B2B35,
-                card_bg: 0xFF1E1E26,
-                card_border: 0xFF343442,
-                subcard_bg: 0xFF18181F,
-                track_bg: 0xFF2E2E3A,
-                drawer_bg: 0xFF18181E,
-                drawer_border: 0xFF3A3A4A,
-                flyout_bg: 0xFF191920,
-                flyout_border: 0xFF383846,
-                accent_primary: 0xFF7DD3FC,
-                accent_battery: 0xFF34D399,
-                accent_rest: 0xFFC4B5FD,
-                accent_gold: 0xFF7DD3FC,
-                text_primary: 0xFFF4F4F7,
-                text_secondary: 0xFFA2A2B2,
-                text_muted: 0xFF747486,
+                window_bg: 0xFF221C1F,
+                surface_bg: 0xFF292226,
+                surface_border: 0xFF3F343A,
+                card_bg: 0xFF31282D,
+                card_border: 0xFF493C43,
+                subcard_bg: 0xFF251F22,
+                track_bg: 0xFF42363D,
+                drawer_bg: 0xFF272024,
+                drawer_border: 0xFF4A3D44,
+                flyout_bg: 0xFF292226,
+                flyout_border: 0xFF483B42,
+                button_bg: 0xFF392F35,
+                button_hover_bg: 0xFF44383F,
+                button_border: 0xFF53454D,
+                divider: 0xFF3C3238,
+                battery_shell_bg: 0xFF1E181B,
+                battery_shell_border: 0xFF8E7A84,
+                accent_primary: 0xFFCC97A2,
+                accent_battery: 0xFF85B3A0,
+                accent_rest: 0xFFB5A0C2,
+                accent_gold: 0xFFCC97A2,
+                text_primary: 0xFFF5EFF2,
+                text_secondary: 0xFFBAA9B2,
+                text_muted: 0xFF8E7D86,
             },
-            // High-contrast deep evergreen pine night with warm starlight gold & frosted snow accents.
+            // 5. Morandi Terracotta Clay (Warm Light Morandi)
+            ThemeId::MorandiClay => ThemePalette {
+                id: self,
+                is_light: true,
+                festive: FestiveKind::None,
+                festive_badge: "",
+                window_bg: 0xFFF1EAE3,
+                surface_bg: 0xFFF8F3EE,
+                surface_border: 0xFFDFD3C8,
+                card_bg: 0xFFFFFDFB,
+                card_border: 0xFFE5D9CE,
+                subcard_bg: 0xFFF3ECE5,
+                track_bg: 0xFFE6DAD0,
+                drawer_bg: 0xFFF8F3EE,
+                drawer_border: 0xFFD9CBBF,
+                flyout_bg: 0xFFF8F3EE,
+                flyout_border: 0xFFD7C8BB,
+                button_bg: 0xFFEEE5DC,
+                button_hover_bg: 0xFFE5DAD0,
+                button_border: 0xFFD7C9BC,
+                divider: 0xFFE4D8CE,
+                battery_shell_bg: 0xFFF2EBE4,
+                battery_shell_border: 0xFF8F7F74,
+                accent_primary: 0xFFB3735C,
+                accent_battery: 0xFF528773,
+                accent_rest: 0xFF6B7F94,
+                accent_gold: 0xFFB3735C,
+                text_primary: 0xFF2B2420,
+                text_secondary: 0xFF6E6158,
+                text_muted: 0xFF93857B,
+            },
+            // 6. macOS Graphite (Authentic Apple Space Gray Matte)
+            ThemeId::MacGraphite => ThemePalette {
+                id: self,
+                is_light: false,
+                festive: FestiveKind::None,
+                festive_badge: "",
+                window_bg: 0xFF1C1C1E,
+                surface_bg: 0xFF232326,
+                surface_border: 0xFF353539,
+                card_bg: 0xFF2C2C2F,
+                card_border: 0xFF3E3E43,
+                subcard_bg: 0xFF202023,
+                track_bg: 0xFF3A3A3F,
+                drawer_bg: 0xFF222225,
+                drawer_border: 0xFF404045,
+                flyout_bg: 0xFF232326,
+                flyout_border: 0xFF3E3E43,
+                button_bg: 0xFF333337,
+                button_hover_bg: 0xFF3E3E43,
+                button_border: 0xFF4A4A50,
+                divider: 0xFF343438,
+                battery_shell_bg: 0xFF19191B,
+                battery_shell_border: 0xFF7A7A82,
+                accent_primary: 0xFF6EA8D8,
+                accent_battery: 0xFF73BA94,
+                accent_rest: 0xFF9F96C9,
+                accent_gold: 0xFF6EA8D8,
+                text_primary: 0xFFF2F2F5,
+                text_secondary: 0xFFA5A5AE,
+                text_muted: 0xFF7C7C85,
+            },
+            // 7. Christmas Winter Night (Deep Matte Evergreen + Animated Falling Snowflakes)
             ThemeId::Christmas => ThemePalette {
                 id: self,
+                is_light: false,
                 festive: FestiveKind::Christmas,
                 festive_badge: "圣诞冬夜",
-                window_bg: 0xFF07130F,
-                surface_bg: 0xFF0C1D17,
-                surface_border: 0xFF214235,
-                card_bg: 0xFF12261F,
-                card_border: 0xFF2B5242,
-                subcard_bg: 0xFF0E2019,
-                track_bg: 0xFF1E3C30,
-                drawer_bg: 0xFF0E1F18,
-                drawer_border: 0xFF325E4C,
-                flyout_bg: 0xFF0E2019,
-                flyout_border: 0xFF325C4A,
-                accent_primary: 0xFFF4C97A,
-                accent_battery: 0xFF4ADE80,
-                accent_rest: 0xFFF27D89,
-                accent_gold: 0xFFF4C97A,
-                text_primary: 0xFFF6FBF8,
-                text_secondary: 0xFFA9C7B9,
-                text_muted: 0xFF739686,
+                window_bg: 0xFF111D18,
+                surface_bg: 0xFF16261F,
+                surface_border: 0xFF284337,
+                card_bg: 0xFF1D3028,
+                card_border: 0xFF315143,
+                subcard_bg: 0xFF14221C,
+                track_bg: 0xFF284236,
+                drawer_bg: 0xFF16251E,
+                drawer_border: 0xFF345748,
+                flyout_bg: 0xFF172720,
+                flyout_border: 0xFF325445,
+                button_bg: 0xFF243B31,
+                button_hover_bg: 0xFF2D483C,
+                button_border: 0xFF3B5E4E,
+                divider: 0xFF274035,
+                battery_shell_bg: 0xFF0F1915,
+                battery_shell_border: 0xFF6B9180,
+                accent_primary: 0xFFE2C181,
+                accent_battery: 0xFF76C797,
+                accent_rest: 0xFFD47E88,
+                accent_gold: 0xFFE2C181,
+                text_primary: 0xFFF3F8F5,
+                text_secondary: 0xFFA8C1B5,
+                text_muted: 0xFF789688,
             },
-            // High-contrast deep imperial lacquer crimson with champagne gold & jade accents.
+            // 8. Spring Festival Lacquer & Gold (Deep Matte Crimson)
             ThemeId::SpringFestival => ThemePalette {
                 id: self,
+                is_light: false,
                 festive: FestiveKind::SpringFestival,
                 festive_badge: "新春赤金",
-                window_bg: 0xFF16080B,
-                surface_bg: 0xFF200C10,
-                surface_border: 0xFF4F2B27,
-                card_bg: 0xFF291116,
-                card_border: 0xFF63392E,
-                subcard_bg: 0xFF220E12,
-                track_bg: 0xFF442124,
-                drawer_bg: 0xFF200C10,
-                drawer_border: 0xFF6E4032,
-                flyout_bg: 0xFF220E12,
-                flyout_border: 0xFF6C3F31,
-                accent_primary: 0xFFF7CA72,
-                accent_battery: 0xFF5EEAD4,
-                accent_rest: 0xFFFB9A72,
-                accent_gold: 0xFFF7CA72,
-                text_primary: 0xFFFFF8F0,
-                text_secondary: 0xFFD9B8AC,
-                text_muted: 0xFFA47D72,
+                window_bg: 0xFF1F0E10,
+                surface_bg: 0xFF281316,
+                surface_border: 0xFF4D2A2C,
+                card_bg: 0xFF31181C,
+                card_border: 0xFF5D3432,
+                subcard_bg: 0xFF231013,
+                track_bg: 0xFF482427,
+                drawer_bg: 0xFF261215,
+                drawer_border: 0xFF653A34,
+                flyout_bg: 0xFF281316,
+                flyout_border: 0xFF5F3632,
+                button_bg: 0xFF3A1D21,
+                button_hover_bg: 0xFF462328,
+                button_border: 0xFF683B35,
+                divider: 0xFF492729,
+                battery_shell_bg: 0xFF1B0C0E,
+                battery_shell_border: 0xFF9F7A70,
+                accent_primary: 0xFFE6C27A,
+                accent_battery: 0xFF78C2B0,
+                accent_rest: 0xFFDA9175,
+                accent_gold: 0xFFE6C27A,
+                text_primary: 0xFFFFF6EE,
+                text_secondary: 0xFFD4B5AA,
+                text_muted: 0xFFA17E74,
             },
         }
     }
@@ -211,6 +330,7 @@ impl ThemeId {
 #[allow(dead_code)]
 pub struct ThemePalette {
     pub id: ThemeId,
+    pub is_light: bool,
     pub festive: FestiveKind,
     pub festive_badge: &'static str,
     pub window_bg: u32,
@@ -224,6 +344,12 @@ pub struct ThemePalette {
     pub drawer_border: u32,
     pub flyout_bg: u32,
     pub flyout_border: u32,
+    pub button_bg: u32,
+    pub button_hover_bg: u32,
+    pub button_border: u32,
+    pub divider: u32,
+    pub battery_shell_bg: u32,
+    pub battery_shell_border: u32,
     pub accent_primary: u32,
     pub accent_battery: u32,
     pub accent_rest: u32,
@@ -259,16 +385,26 @@ pub fn save_pref(key: &str, value: &str) {
     let _ = std::fs::write(pref_path(key), value);
 }
 
-/// Thermal load color ramp based on whole-system wattage.
-pub fn load_color(watts: f64) -> u32 {
-    if watts < 15.0 {
-        0xFF2DD4BF // Teal: ultra-low idle
+/// Morandi-tuned thermal load color ramp (adapts cleanly for light vs dark surfaces).
+pub fn load_color_for(watts: f64, is_light: bool) -> u32 {
+    if is_light {
+        if watts < 15.0 {
+            0xFF3E8E7B // Muted sage-teal
+        } else if watts < 35.0 {
+            0xFF47789E // Muted fjord blue
+        } else if watts < 60.0 {
+            0xFFC27E3A // Warm ochre amber
+        } else {
+            0xFFC45C66 // Muted brick rose
+        }
+    } else if watts < 15.0 {
+        0xFF75BFA8 // Soft sage-teal
     } else if watts < 35.0 {
-        0xFF38BDF8 // Sky blue: light productivity
+        0xFF7EA9CA // Mist blue
     } else if watts < 60.0 {
-        0xFFF59E0B // Warm amber: performance load
+        0xFFDCA15D // Soft warm amber
     } else {
-        0xFFFB7185 // Coral rose: heavy / peak load
+        0xFFD87E88 // Muted dusty rose-coral
     }
 }
 
@@ -313,9 +449,11 @@ mod tests {
         for id in ThemeId::ALL {
             assert_eq!(ThemeId::from_key(id.key()), id);
         }
-        assert_eq!(ThemeId::from_key("Ocean"), ThemeId::Midnight);
-        assert_eq!(ThemeId::from_key("Pine"), ThemeId::Emerald);
-        assert_eq!(ThemeId::from_key("Slate"), ThemeId::Graphite);
+        assert_eq!(ThemeId::from_key("obsidian"), ThemeId::MorandiMist);
+        assert_eq!(ThemeId::from_key("Ocean"), ThemeId::MorandiMist);
+        assert_eq!(ThemeId::from_key("Pine"), ThemeId::MorandiSage);
+        assert_eq!(ThemeId::from_key("Slate"), ThemeId::MacGraphite);
+        assert_eq!(ThemeId::from_key("morandi_oat"), ThemeId::MorandiOat);
         assert_eq!(ThemeId::from_key("christmas"), ThemeId::Christmas);
         assert_eq!(ThemeId::from_key("spring"), ThemeId::SpringFestival);
     }

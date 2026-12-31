@@ -1,6 +1,6 @@
 [package]
 name = "power-lens-rust"
-version = "4.0.0"
+version = "4.1.0"
 edition = "2021"
 build = "build.rs"
 description = "Native Rust + WinUI 3 real-time laptop power-flow monitor"

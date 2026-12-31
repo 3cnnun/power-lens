@@ -5,18 +5,19 @@ use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueTi
 use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
 use naui_winui3::Microsoft::UI::Xaml::Controls::{Border, Button, FontIcon, Grid, TextBlock, ToggleSwitch};
 use naui_winui3::Microsoft::UI::Xaml::Media::SolidColorBrush;
-use naui_winui3::Microsoft::UI::Xaml::{FrameworkElement, RoutedEventHandler, UIElement, Visibility};
+use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, FrameworkElement, RoutedEventHandler, UIElement, Visibility};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows_core::{HSTRING, Interface};
 
 use crate::sampler::{EcoPolicy, PowerMode, PowerSampler, PowerSnapshot};
 use crate::theme::{
-    argb, format_duration_hours, load_color, load_pref, load_tier_label, save_pref, FestiveKind,
-    ThemeId, ThemePalette,
+    argb, format_duration_hours, load_color_for, load_pref, load_tier_label, save_pref,
+    FestiveKind, ThemeId, ThemePalette,
 };
 
 pub const SHELL_XAML: &str = include_str!("shell.xaml");
 const WAVE_BARS: usize = 32;
+const SNOW_COUNT: usize = 16;
 
 /// Exact Bézier path helpers matching the 320×340 canvas in shell.xaml.
 fn point_input(p: f32) -> (f32, f32) {
@@ -49,6 +50,26 @@ fn point_rest(p: f32) -> (f32, f32) {
     (x, y)
 }
 
+/// Deterministic snowflake parameters (base_x, phase_y, fall_speed, sway_amp, sway_freq).
+const SNOW_SPEC: [(f32, f32, f32, f32, f32); SNOW_COUNT] = [
+    (48.0, 0.06, 26.0, 18.0, 0.65),
+    (118.0, 0.42, 19.0, 14.0, 0.50),
+    (190.0, 0.78, 24.0, 22.0, 0.58),
+    (264.0, 0.21, 17.0, 12.0, 0.72),
+    (342.0, 0.55, 29.0, 24.0, 0.46),
+    (418.0, 0.88, 21.0, 15.0, 0.64),
+    (496.0, 0.14, 18.0, 13.0, 0.70),
+    (568.0, 0.63, 25.0, 20.0, 0.52),
+    (640.0, 0.31, 22.0, 16.0, 0.61),
+    (714.0, 0.74, 19.5, 14.0, 0.68),
+    (786.0, 0.09, 27.5, 23.0, 0.48),
+    (852.0, 0.49, 16.5, 11.0, 0.75),
+    (920.0, 0.83, 23.0, 19.0, 0.56),
+    (978.0, 0.27, 20.5, 15.0, 0.62),
+    (1028.0, 0.66, 25.5, 21.0, 0.51),
+    (1068.0, 0.38, 18.5, 13.0, 0.67),
+];
+
 #[derive(Default)]
 struct FlowRates {
     input_w: f32,
@@ -56,57 +77,83 @@ struct FlowRates {
     package_w: f32,
     rest_w: f32,
     discharging: bool,
+    christmas_snow: bool,
 }
 
 struct CachedBrushes {
-    teal_soft: SolidColorBrush,
-    cyan_soft: SolidColorBrush,
-    amber_soft: SolidColorBrush,
-    coral_soft: SolidColorBrush,
-    teal_core: SolidColorBrush,
-    cyan_core: SolidColorBrush,
-    amber_core: SolidColorBrush,
-    coral_core: SolidColorBrush,
-    muted_bar: SolidColorBrush,
+    // Dark Morandi waveform brushes
+    d_teal_soft: SolidColorBrush,
+    d_blue_soft: SolidColorBrush,
+    d_amber_soft: SolidColorBrush,
+    d_coral_soft: SolidColorBrush,
+    d_teal_core: SolidColorBrush,
+    d_blue_core: SolidColorBrush,
+    d_amber_core: SolidColorBrush,
+    d_coral_core: SolidColorBrush,
+    d_muted_bar: SolidColorBrush,
+    // Light Morandi waveform brushes
+    l_teal_soft: SolidColorBrush,
+    l_blue_soft: SolidColorBrush,
+    l_amber_soft: SolidColorBrush,
+    l_coral_soft: SolidColorBrush,
+    l_teal_core: SolidColorBrush,
+    l_blue_core: SolidColorBrush,
+    l_amber_core: SolidColorBrush,
+    l_coral_core: SolidColorBrush,
+    l_muted_bar: SolidColorBrush,
 }
 
 impl CachedBrushes {
     fn new() -> windows_core::Result<Self> {
         Ok(Self {
-            teal_soft: make_brush(0x582DD4BF)?,
-            cyan_soft: make_brush(0x5838BDF8)?,
-            amber_soft: make_brush(0x66F59E0B)?,
-            coral_soft: make_brush(0x66FB7185)?,
-            teal_core: make_brush(0xE02DD4BF)?,
-            cyan_core: make_brush(0xE07DD3FC)?,
-            amber_core: make_brush(0xE0FBBF24)?,
-            coral_core: make_brush(0xE0FB7185)?,
-            muted_bar: make_brush(0x22FFFFFF)?,
+            d_teal_soft: make_brush(0x5A75BFA8)?,
+            d_blue_soft: make_brush(0x5A7EA9CA)?,
+            d_amber_soft: make_brush(0x66DCA15D)?,
+            d_coral_soft: make_brush(0x66D87E88)?,
+            d_teal_core: make_brush(0xE075BFA8)?,
+            d_blue_core: make_brush(0xE09EC0DC)?,
+            d_amber_core: make_brush(0xE0E5B376)?,
+            d_coral_core: make_brush(0xE0E0929B)?,
+            d_muted_bar: make_brush(0x268899AA)?,
+
+            l_teal_soft: make_brush(0x583E8E7B)?,
+            l_blue_soft: make_brush(0x5847789E)?,
+            l_amber_soft: make_brush(0x64C27E3A)?,
+            l_coral_soft: make_brush(0x64C45C66)?,
+            l_teal_core: make_brush(0xD83E8E7B)?,
+            l_blue_core: make_brush(0xD847789E)?,
+            l_amber_core: make_brush(0xD8C27E3A)?,
+            l_coral_core: make_brush(0xD8C45C66)?,
+            l_muted_bar: make_brush(0x30A0988C)?,
         })
     }
 
-    fn total_for(&self, watts: f32) -> &SolidColorBrush {
-        if watts < 15.0 {
-            &self.teal_soft
-        } else if watts < 35.0 {
-            &self.cyan_soft
-        } else if watts < 60.0 {
-            &self.amber_soft
-        } else {
-            &self.coral_soft
-        }
+    fn total_for(&self, watts: f32, light: bool) -> &SolidColorBrush {
+        if light {
+            if watts < 15.0 { &self.l_teal_soft }
+            else if watts < 35.0 { &self.l_blue_soft }
+            else if watts < 60.0 { &self.l_amber_soft }
+            else { &self.l_coral_soft }
+        } else if watts < 15.0 { &self.d_teal_soft }
+        else if watts < 35.0 { &self.d_blue_soft }
+        else if watts < 60.0 { &self.d_amber_soft }
+        else { &self.d_coral_soft }
     }
 
-    fn pkg_for(&self, watts: f32) -> &SolidColorBrush {
-        if watts < 15.0 {
-            &self.teal_core
-        } else if watts < 35.0 {
-            &self.cyan_core
-        } else if watts < 60.0 {
-            &self.amber_core
-        } else {
-            &self.coral_core
-        }
+    fn pkg_for(&self, watts: f32, light: bool) -> &SolidColorBrush {
+        if light {
+            if watts < 15.0 { &self.l_teal_core }
+            else if watts < 35.0 { &self.l_blue_core }
+            else if watts < 60.0 { &self.l_amber_core }
+            else { &self.l_coral_core }
+        } else if watts < 15.0 { &self.d_teal_core }
+        else if watts < 35.0 { &self.d_blue_core }
+        else if watts < 60.0 { &self.d_amber_core }
+        else { &self.d_coral_core }
+    }
+
+    fn muted(&self, light: bool) -> &SolidColorBrush {
+        if light { &self.l_muted_bar } else { &self.d_muted_bar }
     }
 }
 
@@ -134,8 +181,32 @@ pub fn set_text_color(tb: &TextBlock, color: u32) {
     }
 }
 
+pub fn set_icon_color(icon: &FontIcon, color: u32) {
+    if let Ok(b) = make_brush(color) {
+        let _ = icon.SetForeground(&b);
+    }
+}
+
+pub fn set_button_style(btn: &Button, bg: u32, border: u32) {
+    if let Ok(b) = make_brush(bg) {
+        let _ = btn.SetBackground(&b);
+    }
+    if let Ok(b) = make_brush(border) {
+        let _ = btn.SetBorderBrush(&b);
+    }
+}
+
 pub fn set_button_border(btn: &Button, color: u32) {
     if let Ok(b) = make_brush(color) {
+        let _ = btn.SetBorderBrush(&b);
+    }
+}
+
+pub fn set_toggle_style(btn: &ToggleButton, bg: u32, border: u32) {
+    if let Ok(b) = make_brush(bg) {
+        let _ = btn.SetBackground(&b);
+    }
+    if let Ok(b) = make_brush(border) {
         let _ = btn.SetBorderBrush(&b);
     }
 }
@@ -149,11 +220,21 @@ pub fn set_text(block: &TextBlock, text: &str) {
 
 struct ThemeTargets {
     root_grid: Grid,
+    header_divider: Border,
     surface: Border,
     settings_drawer: Border,
     cards: Vec<Border>,
     subcards: Vec<Border>,
     tracks: Vec<Border>,
+    dividers: Vec<Border>,
+    toolbar_pills: Vec<Border>,
+    pin_button: ToggleButton,
+    settings_button: Button,
+    close_settings_btn: Button,
+    done_settings_btn: Button,
+    eco_buttons: Vec<Button>,
+    batt_shell: Border,
+    batt_nub: Border,
     festive_top_line: Border,
     festive_badge: Border,
     festive_badge_text: TextBlock,
@@ -162,15 +243,33 @@ struct ThemeTargets {
     theme_buttons: Vec<(ThemeId, Button)>,
     primary_texts: Vec<TextBlock>,
     secondary_texts: Vec<TextBlock>,
+    muted_texts: Vec<TextBlock>,
+    toolbar_icons: Vec<FontIcon>,
+    accent_primary_texts: Vec<TextBlock>,
+    accent_battery_texts: Vec<TextBlock>,
     bus_card: Border,
+    is_light_flag: Arc<AtomicBool>,
+    is_christmas_flag: Arc<AtomicBool>,
 }
 
 impl ThemeTargets {
     fn apply(&self, id: ThemeId) {
         let p: ThemePalette = id.palette();
+        self.is_light_flag.store(p.is_light, Ordering::Relaxed);
+        self.is_christmas_flag
+            .store(p.festive == FestiveKind::Christmas, Ordering::Relaxed);
+
+        // Switch WinUI element theme cleanly so ToggleSwitch, ScrollViewer, and hover effects adapt natively!
+        let _ = self.root_grid.SetRequestedTheme(if p.is_light {
+            ElementTheme::Light
+        } else {
+            ElementTheme::Dark
+        });
+
         if let Ok(b) = make_brush(p.window_bg) {
             let _ = self.root_grid.SetBackground(&b);
         }
+        set_border_bg(&self.header_divider, p.divider);
         set_border_bg(&self.surface, p.surface_bg);
         set_border_stroke(&self.surface, p.surface_border);
         set_border_bg(&self.settings_drawer, p.drawer_bg);
@@ -184,13 +283,37 @@ impl ThemeTargets {
             set_border_bg(sub, p.subcard_bg);
             set_border_stroke(sub, p.surface_border);
         }
-        // Translucent floating bus pill matching current surface hue.
-        set_border_bg(&self.bus_card, (p.subcard_bg & 0x00FF_FFFF) | 0xD800_0000);
+        set_border_bg(&self.bus_card, p.card_bg);
         set_border_stroke(&self.bus_card, p.card_border);
 
+        for pill in &self.toolbar_pills {
+            set_border_bg(pill, p.card_bg);
+            set_border_stroke(pill, p.card_border);
+        }
         for track in &self.tracks {
             set_border_bg(track, p.track_bg);
         }
+        for div in &self.dividers {
+            set_border_bg(div, p.divider);
+        }
+
+        set_toggle_style(&self.pin_button, p.card_bg, p.card_border);
+        set_button_style(&self.settings_button, p.card_bg, p.card_border);
+        set_button_style(&self.close_settings_btn, p.button_bg, p.button_border);
+        set_button_style(
+            &self.done_settings_btn,
+            (p.accent_primary & 0x00FF_FFFF) | 0x2A00_0000,
+            (p.accent_primary & 0x00FF_FFFF) | 0x6600_0000,
+        );
+        for btn in &self.eco_buttons {
+            if let Ok(b) = make_brush(p.card_bg) {
+                let _ = btn.SetBackground(&b);
+            }
+        }
+
+        set_border_bg(&self.batt_shell, p.battery_shell_bg);
+        set_border_stroke(&self.batt_shell, p.battery_shell_border);
+        set_border_bg(&self.batt_nub, p.battery_shell_border);
 
         for tb in &self.primary_texts {
             set_text_color(tb, p.text_primary);
@@ -198,8 +321,20 @@ impl ThemeTargets {
         for tb in &self.secondary_texts {
             set_text_color(tb, p.text_secondary);
         }
+        for tb in &self.muted_texts {
+            set_text_color(tb, p.text_muted);
+        }
+        for ic in &self.toolbar_icons {
+            set_icon_color(ic, p.text_primary);
+        }
+        for tb in &self.accent_primary_texts {
+            set_text_color(tb, p.accent_primary);
+        }
+        for tb in &self.accent_battery_texts {
+            set_text_color(tb, p.accent_battery);
+        }
 
-        // Festive decorative layers — strictly non-overlapping & low opacity for crisp readability.
+        // Festive layers
         match p.festive {
             FestiveKind::None => {
                 let _ = self.christmas_decor.SetVisibility(Visibility::Collapsed);
@@ -211,27 +346,27 @@ impl ThemeTargets {
                 let _ = self.christmas_decor.SetVisibility(Visibility::Visible);
                 let _ = self.spring_decor.SetVisibility(Visibility::Collapsed);
                 let _ = self.festive_top_line.SetVisibility(Visibility::Visible);
-                set_border_bg(&self.festive_top_line, 0x99F4C97A);
+                set_border_bg(&self.festive_top_line, 0x99E2C181);
                 let _ = self.festive_badge.SetVisibility(Visibility::Visible);
-                set_border_bg(&self.festive_badge, 0x26F4C97A);
-                set_border_stroke(&self.festive_badge, 0x77F4C97A);
+                set_border_bg(&self.festive_badge, 0x26E2C181);
+                set_border_stroke(&self.festive_badge, 0x66E2C181);
                 set_text(&self.festive_badge_text, "❄ 圣诞冬夜");
-                set_text_color(&self.festive_badge_text, 0xFFF7D88B);
+                set_text_color(&self.festive_badge_text, 0xFFE8CC94);
             }
             FestiveKind::SpringFestival => {
                 let _ = self.christmas_decor.SetVisibility(Visibility::Collapsed);
                 let _ = self.spring_decor.SetVisibility(Visibility::Visible);
                 let _ = self.festive_top_line.SetVisibility(Visibility::Visible);
-                set_border_bg(&self.festive_top_line, 0xBBF7CA72);
+                set_border_bg(&self.festive_top_line, 0xBBE6C27A);
                 let _ = self.festive_badge.SetVisibility(Visibility::Visible);
-                set_border_bg(&self.festive_badge, 0x2AF7CA72);
-                set_border_stroke(&self.festive_badge, 0x88F7CA72);
+                set_border_bg(&self.festive_badge, 0x2AE6C27A);
+                set_border_stroke(&self.festive_badge, 0x77E6C27A);
                 set_text(&self.festive_badge_text, "🏮 新春赤金");
-                set_text_color(&self.festive_badge_text, 0xFFF9D889);
+                set_text_color(&self.festive_badge_text, 0xFFEDD08F);
             }
         }
 
-        // Highlight active theme button cleanly.
+        // Highlight active theme card border cleanly
         for (btn_id, btn) in &self.theme_buttons {
             let bp = btn_id.palette();
             if *btn_id == id {
@@ -246,17 +381,19 @@ impl ThemeTargets {
 pub struct UiHandles {
     last_mode: AtomicU8,
     last_load_color: AtomicU32,
+    is_light: Arc<AtomicBool>,
+    is_christmas: Arc<AtomicBool>,
     pub close_to_tray: Arc<AtomicBool>,
     pub settings: UIElement,
     motion: ToggleSwitch,
     particles: UIElement,
+    snow_canvas: UIElement,
     animation: DispatcherQueueTimer,
     flow_rates: Arc<Mutex<FlowRates>>,
     brushes: CachedBrushes,
 
     pub drag_region: UIElement,
     pub pin_button: ToggleButton,
-    pub status_pill: Border,
     pub status_dot: Border,
     pub status_text: TextBlock,
     pub charger_pill_text: TextBlock,
@@ -317,6 +454,7 @@ pub struct UiHandles {
     pub seg_cpu: Border,
     pub seg_igpu: Border,
     pub seg_npu: Border,
+    pub seg_soc: Border,
     pub dest2_sub: TextBlock,
 
     pub dest3_title: TextBlock,
@@ -371,15 +509,22 @@ impl UiHandles {
                 .Click(&RoutedEventHandler::new(move |_, _| page.SetVisibility(vis)))?;
         }
 
-        // Theme & festive skin bindings
+        let is_light = Arc::new(AtomicBool::new(false));
+        let is_christmas = Arc::new(AtomicBool::new(false));
+
         let mut theme_buttons = Vec::new();
         for id in ThemeId::ALL {
             let btn = root.FindName(&HSTRING::from(id.button_name()))?.cast::<Button>()?;
             theme_buttons.push((id, btn));
         }
 
+        let eco_btn_5s = find!("EcoBtn5s", Button);
+        let eco_btn_sleep = find!("EcoBtnSleep", Button);
+        let eco_btn_2s = find!("EcoBtn2s", Button);
+
         let theme_targets = Arc::new(ThemeTargets {
             root_grid: find!("RootGrid", Grid),
+            header_divider: find!("HeaderDivider", Border),
             surface: find!("Surface", Border),
             settings_drawer: find!("SettingsDrawer", Border),
             cards: vec![
@@ -388,12 +533,12 @@ impl UiHandles {
                 find!("Dest1Card", Border),
                 find!("Dest2Card", Border),
                 find!("Dest3Card", Border),
-                find!("EcoPill", Border),
             ],
             subcards: vec![
                 find!("WaveCard", Border),
                 find!("EnduranceBox", Border),
                 find!("SensorDiagCard", Border),
+                find!("MeterModeTag", Border),
             ],
             tracks: vec![
                 find!("LoadGaugeTrack", Border),
@@ -401,6 +546,23 @@ impl UiHandles {
                 find!("Meter2Track", Border),
                 find!("Meter3Track", Border),
             ],
+            dividers: vec![
+                find!("StatusSep", Border),
+                find!("DrawerDiv1", Border),
+                find!("DrawerDiv2", Border),
+            ],
+            toolbar_pills: vec![
+                find!("StatusPill", Border),
+                find!("RefreshModePill", Border),
+                find!("EcoPill", Border),
+            ],
+            pin_button: find!("PinButton", ToggleButton),
+            settings_button: find!("OpenSettings", Button),
+            close_settings_btn: find!("CloseSettings", Button),
+            done_settings_btn: find!("DoneSettings", Button),
+            eco_buttons: vec![eco_btn_5s.clone(), eco_btn_sleep.clone(), eco_btn_2s.clone()],
+            batt_shell: find!("BattShell", Border),
+            batt_nub: find!("BattNub", Border),
             festive_top_line: find!("FestiveTopLine", Border),
             festive_badge: find!("FestiveBadge", Border),
             festive_badge_text: find!("FestiveBadgeText", TextBlock),
@@ -409,18 +571,75 @@ impl UiHandles {
             theme_buttons: theme_buttons.clone(),
             primary_texts: vec![
                 find!("AppTitleText", TextBlock),
+                find!("StatusText", TextBlock),
                 find!("SourceValue", TextBlock),
+                find!("EnduranceText", TextBlock),
                 find!("BattPctText", TextBlock),
                 find!("BusValue", TextBlock),
+                find!("Dest3Value", TextBlock),
+                find!("RowDisplay", TextBlock),
+                find!("RowPlatform", TextBlock),
+                find!("RowDgpu", TextBlock),
+                find!("WaveTitleText", TextBlock),
+                find!("DrawerTitle", TextBlock),
+                find!("EcoBtn5sTitle", TextBlock),
+                find!("EcoBtnSleepTitle", TextBlock),
+                find!("EcoBtn2sTitle", TextBlock),
+                find!("SensorDiagText", TextBlock),
             ],
             secondary_texts: vec![
                 find!("AppSubTitleText", TextBlock),
+                find!("ChargerPillText", TextBlock),
+                find!("RefreshModeText", TextBlock),
+                find!("EcoPillText", TextBlock),
                 find!("SourceTitle", TextBlock),
+                find!("SourceSub", TextBlock),
+                find!("BattWhText", TextBlock),
+                find!("BattElecText", TextBlock),
+                find!("BusTitle", TextBlock),
                 find!("Dest1Title", TextBlock),
+                find!("Dest1Sub", TextBlock),
                 find!("Dest2Title", TextBlock),
+                find!("Dest2Sub", TextBlock),
                 find!("Dest3Title", TextBlock),
+                find!("RowDisplayLabel", TextBlock),
+                find!("RowPlatformLabel", TextBlock),
+                find!("RowDgpuLabel", TextBlock),
+                find!("WaveLegend1", TextBlock),
+                find!("WaveLegend2", TextBlock),
+                find!("WaveStatsText", TextBlock),
+                find!("FooterLiveText", TextBlock),
+                find!("FooterHealthText", TextBlock),
+                find!("DrawerSub", TextBlock),
+                find!("SecMorandi", TextBlock),
+                find!("SecFestiveSub", TextBlock),
+                find!("SecDisplay", TextBlock),
+                find!("SecEco", TextBlock),
+                find!("EcoBtn5sSub", TextBlock),
+                find!("EcoBtnSleepSub", TextBlock),
+                find!("EcoBtn2sSub", TextBlock),
+                find!("SensorDiagTitle", TextBlock),
             ],
+            muted_texts: vec![
+                find!("MeterModeTagText", TextBlock),
+                find!("ScaleZeroText", TextBlock),
+                find!("LoadScaleMidText", TextBlock),
+                find!("LoadScaleMaxText", TextBlock),
+                find!("BusSub", TextBlock),
+                find!("WaveScaleText", TextBlock),
+                find!("FooterHintText", TextBlock),
+                find!("FooterUpdatedText", TextBlock),
+            ],
+            toolbar_icons: vec![
+                find!("PinIcon", FontIcon),
+                find!("SettingsIcon", FontIcon),
+                find!("CloseSettingsIcon", FontIcon),
+            ],
+            accent_primary_texts: vec![find!("Dest2Value", TextBlock)],
+            accent_battery_texts: vec![find!("Dest1Value", TextBlock)],
             bus_card: find!("BusCard", Border),
+            is_light_flag: Arc::clone(&is_light),
+            is_christmas_flag: Arc::clone(&is_christmas),
         });
 
         let saved_theme = ThemeId::from_key(&load_pref("palette"));
@@ -437,7 +656,45 @@ impl UiHandles {
             }))?;
         }
 
-        // Motion toggle
+        // Realtime Refresh Toggle (DEFAULT OFF -> charger steady-state mode!)
+        let refresh_mode_dot = find!("RefreshModeDot", Border);
+        let refresh_mode_text = find!("RefreshModeText", TextBlock);
+        let meter_mode_tag_text = find!("MeterModeTagText", TextBlock);
+        let realtime_toggle = find!("RealtimeRefresh", ToggleSwitch);
+        let initial_rt = sampler.realtime_refresh();
+        realtime_toggle.SetIsOn(initial_rt)?;
+
+        let update_rt_badge = {
+            let dot = refresh_mode_dot.clone();
+            let txt = refresh_mode_text.clone();
+            let tag = meter_mode_tag_text.clone();
+            Arc::new(move |rt: bool| {
+                if rt {
+                    set_border_bg(&dot, 0xFFDCA15D);
+                    set_text(&txt, "实时 1s");
+                    set_text(&tag, "实时");
+                } else {
+                    set_border_bg(&dot, 0xFF7DB59D);
+                    set_text(&txt, "稳态显示");
+                    set_text(&tag, "稳态");
+                }
+            })
+        };
+        update_rt_badge(initial_rt);
+        {
+            let toggle = realtime_toggle.clone();
+            let samp = Arc::clone(&sampler);
+            let badge = Arc::clone(&update_rt_badge);
+            realtime_toggle.Toggled(&RoutedEventHandler::new(move |_, _| {
+                let on = toggle.IsOn()?;
+                samp.set_realtime_refresh(on);
+                save_pref("realtime_refresh", if on { "on" } else { "off" });
+                badge(on);
+                Ok(())
+            }))?;
+        }
+
+        // Motion & Snow toggle
         let motion = find!("Motion", ToggleSwitch);
         motion.SetIsOn(load_pref("motion").trim() != "off")?;
         {
@@ -448,7 +705,7 @@ impl UiHandles {
             }))?;
         }
 
-        // Close-to-tray toggle (default ON so background running works effortlessly)
+        // Close-to-tray toggle (default ON)
         let close_toggle = find!("CloseToTray", ToggleSwitch);
         let close_default = load_pref("close_to_tray").trim() != "off";
         close_toggle.SetIsOn(close_default)?;
@@ -467,9 +724,9 @@ impl UiHandles {
         // Eco policy selector buttons
         let eco_pill_text = find!("EcoPillText", TextBlock);
         let eco_buttons = [
-            (EcoPolicy::Eco5s, find!("EcoBtn5s", Button), "极省电后台"),
-            (EcoPolicy::DeepSleep, find!("EcoBtnSleep", Button), "深度休眠"),
-            (EcoPolicy::Continuous2s, find!("EcoBtn2s", Button), "持续波形"),
+            (EcoPolicy::Eco5s, eco_btn_5s, "极省电"),
+            (EcoPolicy::DeepSleep, eco_btn_sleep, "深度休眠"),
+            (EcoPolicy::Continuous2s, eco_btn_2s, "持续波形"),
         ];
         let update_eco_visuals = {
             let btns = eco_buttons.clone();
@@ -477,10 +734,10 @@ impl UiHandles {
             Arc::new(move |active: EcoPolicy| {
                 for (pol, btn, short) in &btns {
                     if *pol == active {
-                        set_button_border(btn, 0xFF34D399);
+                        set_button_border(btn, 0xFF7DB59D);
                         set_text(&pill, short);
                     } else {
-                        set_button_border(btn, 0xFF26344A);
+                        set_button_border(btn, 0xFF374250);
                     }
                 }
             })
@@ -497,9 +754,9 @@ impl UiHandles {
             }))?;
         }
 
-        // Multi-branch velocity-scaled energy flow animation (paused immediately when hidden!)
+        // Unified smooth animation timer for flow beads + Christmas falling snowflake particles!
         let animation = DispatcherQueue::GetForCurrentThread()?.CreateTimer()?;
-        animation.SetInterval(TimeSpan { Duration: 450_000 })?; // ~22 FPS smooth, zero cost when hidden
+        animation.SetInterval(TimeSpan { Duration: 450_000 })?; // ~22 FPS, strictly paused when hidden
         let p_in = [find!("PIn0", UIElement), find!("PIn1", UIElement)];
         let p_bat = [
             find!("PBat0", UIElement),
@@ -512,22 +769,29 @@ impl UiHandles {
             find!("PPkg2", UIElement),
         ];
         let p_rest = [find!("PRest0", UIElement), find!("PRest1", UIElement)];
+        let mut snow_els = Vec::with_capacity(SNOW_COUNT);
+        for i in 0..SNOW_COUNT {
+            snow_els.push(root.FindName(&HSTRING::from(format!("Snow{i}")))?.cast::<UIElement>()?);
+        }
+
         let flow_rates = Arc::new(Mutex::new(FlowRates::default()));
         let anim_rates = Arc::clone(&flow_rates);
-        let phases = Arc::new(Mutex::new(([0.0f32; 4], std::time::Instant::now())));
+        let phases = Arc::new(Mutex::new(([0.0f32; 4], 0.0f32, std::time::Instant::now())));
+
         animation.Tick(&TypedEventHandler::new(move |_, _| {
-            let (in_w, ch_w, pkg_w, rst_w, discharging) = {
+            let (in_w, ch_w, pkg_w, rst_w, discharging, snow_on) = {
                 let r = anim_rates.lock().unwrap();
-                (r.input_w, r.charge_w, r.package_w, r.rest_w, r.discharging)
+                (r.input_w, r.charge_w, r.package_w, r.rest_w, r.discharging, r.christmas_snow)
             };
             let mut st = phases.lock().unwrap();
             let now = std::time::Instant::now();
-            let dt = now.duration_since(st.1).as_secs_f32().min(0.12);
-            st.1 = now;
+            let dt = now.duration_since(st.2).as_secs_f32().min(0.12);
+            st.2 = now;
+            st.1 += dt;
+            let elapsed_t = st.1;
 
-            // Speed scales intuitively with wattage: calm at 5W, energetic at 50W+!
-            let speed = |w: f32| -> f32 { 0.18 + (w / 55.0).clamp(0.0, 1.0) * 0.72 };
-            st.0[0] = (st.0[0] + dt * speed(in_w) * 1.35).fract();
+            let speed = |w: f32| -> f32 { 0.16 + (w / 60.0).clamp(0.0, 1.0) * 0.65 };
+            st.0[0] = (st.0[0] + dt * speed(in_w) * 1.3).fract();
             st.0[1] = (st.0[1] + dt * speed(ch_w)).fract();
             st.0[2] = (st.0[2] + dt * speed(pkg_w)).fract();
             st.0[3] = (st.0[3] + dt * speed(rst_w)).fract();
@@ -545,30 +809,37 @@ impl UiHandles {
 
             let show_in = in_w > 0.3;
             for (i, el) in p_in.iter().enumerate() {
-                let phase = (st.0[0] + i as f32 * 0.5).fract();
-                let (x, y) = point_input(phase);
-                place(el, show_in, x, y, 2.8);
+                let (x, y) = point_input((st.0[0] + i as f32 * 0.5).fract());
+                place(el, show_in, x, y, 2.6);
             }
-
             let show_bat = ch_w > 0.3 && !discharging;
             for (i, el) in p_bat.iter().enumerate() {
-                let phase = (st.0[1] + i as f32 / 3.0).fract();
-                let (x, y) = point_charge(phase);
-                place(el, show_bat, x, y, 2.8);
+                let (x, y) = point_charge((st.0[1] + i as f32 / 3.0).fract());
+                place(el, show_bat, x, y, 2.6);
             }
-
             let show_pkg = pkg_w > 0.3;
             for (i, el) in p_pkg.iter().enumerate() {
-                let phase = (st.0[2] + i as f32 / 3.0).fract();
-                let (x, y) = point_package(phase);
-                place(el, show_pkg, x, y, 2.8);
+                let (x, y) = point_package((st.0[2] + i as f32 / 3.0).fract());
+                place(el, show_pkg, x, y, 2.6);
             }
-
             let show_rest = rst_w > 0.3;
             for (i, el) in p_rest.iter().enumerate() {
-                let phase = (st.0[3] + i as f32 * 0.5).fract();
-                let (x, y) = point_rest(phase);
-                place(el, show_rest, x, y, 2.6);
+                let (x, y) = point_rest((st.0[3] + i as f32 * 0.5).fract());
+                place(el, show_rest, x, y, 2.4);
+            }
+
+            // Gentle drifting Christmas snowflakes (strictly behind opaque cards!)
+            if snow_on {
+                for (i, el) in snow_els.iter().enumerate() {
+                    let (base_x, phase_y, fall_speed, amp, freq) = SNOW_SPEC[i];
+                    let y = ((phase_y * 580.0 + elapsed_t * fall_speed) % 580.0) - 10.0;
+                    let x = base_x + (elapsed_t * freq + phase_y * 6.28).sin() * amp;
+                    if let Ok(mut v) = el.Translation() {
+                        v.X = x;
+                        v.Y = y;
+                        let _ = el.SetTranslation(v);
+                    }
+                }
             }
             Ok(())
         }))?;
@@ -583,16 +854,18 @@ impl UiHandles {
         Ok(Self {
             last_mode: AtomicU8::new(255),
             last_load_color: AtomicU32::new(0),
+            is_light,
+            is_christmas,
             close_to_tray,
             settings,
             motion,
             particles: find!("Particles", UIElement),
+            snow_canvas: find!("SnowCanvas", UIElement),
             animation,
             flow_rates,
             brushes: CachedBrushes::new()?,
             drag_region: find!("DragRegion", UIElement),
             pin_button: find!("PinButton", ToggleButton),
-            status_pill: find!("StatusPill", Border),
             status_dot: find!("StatusDot", Border),
             status_text: find!("StatusText", TextBlock),
             charger_pill_text: find!("ChargerPillText", TextBlock),
@@ -645,6 +918,7 @@ impl UiHandles {
             seg_cpu: find!("SegCpu", Border),
             seg_igpu: find!("SegIgpu", Border),
             seg_npu: find!("SegNpu", Border),
+            seg_soc: find!("SegSoc", Border),
             dest2_sub: find!("Dest2Sub", TextBlock),
             dest3_title: find!("Dest3Title", TextBlock),
             dest3_share: find!("Dest3Share", TextBlock),
@@ -675,10 +949,13 @@ impl UiHandles {
             let _ = self.animation.Stop();
         }
         let _ = self.particles.SetVisibility(Visibility::Collapsed);
+        let _ = self.snow_canvas.SetVisibility(Visibility::Collapsed);
     }
 
     pub fn update(&self, s: &PowerSnapshot, live: bool) {
         let est = &s.estimate;
+        let light = self.is_light.load(Ordering::Relaxed);
+        let christmas = self.is_christmas.load(Ordering::Relaxed);
         let mode_id = mode_index(s.mode);
         let m_color = mode_color(s.mode);
         let pkg = s.platform.label();
@@ -686,8 +963,6 @@ impl UiHandles {
         if self.last_mode.swap(mode_id, Ordering::Relaxed) != mode_id {
             set_border_bg(&self.status_dot, m_color);
             set_border_bg(&self.footer_dot, m_color);
-            set_border_bg(&self.status_pill, (m_color & 0x00FF_FFFF) | 0x1A00_0000);
-            set_border_stroke(&self.status_pill, (m_color & 0x00FF_FFFF) | 0x4D00_0000);
             set_border_bg(&self.source_accent_bar, m_color);
             set_text(&self.status_text, mode_label(s.mode));
         }
@@ -717,10 +992,9 @@ impl UiHandles {
         };
         let rest_w = est.rest_w.max(0.0);
 
-        // Thermal load color temperature & intuitive load tier badge
-        let l_color = load_color(system_load_w);
+        let l_color = load_color_for(system_load_w, light);
         if self.last_load_color.swap(l_color, Ordering::Relaxed) != l_color {
-            set_border_bg(&self.load_tier_pill, (l_color & 0x00FF_FFFF) | 0x1E00_0000);
+            set_border_bg(&self.load_tier_pill, (l_color & 0x00FF_FFFF) | 0x2000_0000);
             set_text_color(&self.load_tier_text, l_color);
             set_border_bg(&self.load_gauge_fill, l_color);
         }
@@ -730,14 +1004,15 @@ impl UiHandles {
         set_text(&self.load_scale_mid_text, &format!("{:.0}W", gauge_max * 0.5));
         set_text(&self.load_scale_max_text, &format!("{:.0}W", gauge_max));
         let gauge_track_w = self.load_gauge_track.ActualWidth().unwrap_or(240.0).max(120.0);
-        let _ = self.load_gauge_fill.SetWidth(((input_w / gauge_max).clamp(0.0, 1.0) * gauge_track_w).max(3.0));
+        let _ = self
+            .load_gauge_fill
+            .SetWidth(((input_w / gauge_max).clamp(0.0, 1.0) * gauge_track_w).max(3.0));
 
-        // Intuitive endurance / time-to-full translation
+        // Intuitive endurance / charge-time callout
         let (endurance_glyph, endurance_msg) = match s.mode {
             PowerMode::Discharging | PowerMode::Hybrid => {
                 if s.discharge_w > 0.5 && s.remaining_wh > 0.1 {
-                    let hrs = s.remaining_wh / s.discharge_w;
-                    ("\u{E823}", format!("预计续航约 {}", format_duration_hours(hrs)))
+                    ("\u{E823}", format!("预计续航约 {}", format_duration_hours(s.remaining_wh / s.discharge_w)))
                 } else {
                     ("\u{E823}", "正在计算当前功耗续航…".to_string())
                 }
@@ -745,17 +1020,15 @@ impl UiHandles {
             PowerMode::Charging => {
                 let to_full = (s.full_wh - s.remaining_wh).max(0.0);
                 if s.charge_w > 1.0 && to_full > 0.2 {
-                    // Taper-aware rough estimate (last 15% charges slower)
                     let hrs = (to_full / s.charge_w) * 1.12;
                     ("\u{E945}", format!("预计 {} 充满 · 效率 {:.0}%", format_duration_hours(hrs), est.charge_efficiency * 100.0))
                 } else {
-                    ("\u{E945}", "即将充满 · 涓流充电中".to_string())
+                    ("\u{E945}", "接近满电 · 涓流维护充电".to_string())
                 }
             }
             PowerMode::PluggedIdle => {
                 if system_load_w > 0.5 && s.remaining_wh > 0.1 {
-                    let hrs = s.remaining_wh / system_load_w;
-                    ("\u{E823}", format!("若断电按当前负载约撑 {}", format_duration_hours(hrs)))
+                    ("\u{E823}", format!("若断电按当前负载约撑 {}", format_duration_hours(s.remaining_wh / system_load_w)))
                 } else {
                     ("\u{E945}", "外接电源供电 · 电池保持满电".to_string())
                 }
@@ -782,32 +1055,34 @@ impl UiHandles {
                     "整机电池实时输出 · 实测真值"
                 },
             );
-            set_text(&self.bus_title, "整机实时功耗");
+            set_text(&self.bus_title, "整机输出功耗");
             set_text(&self.bus_value, &format!("{:.1} W", s.discharge_w));
             set_text(&self.bus_sub, "电池实测总负载");
         } else {
             set_text(&self.source_value, &format!("≈{:.1} W", est.adapter_output_w));
             set_text(
                 &self.source_sub,
-                &format!("{}直流估算 · 充电转换损耗 ≈{:.2} W", s.charger.short_label(), est.charge_loss_w),
+                &format!("{}输出估算 · 转换损耗 ≈{:.2} W", s.charger.short_label(), est.charge_loss_w),
             );
-            set_text(&self.bus_title, "主机实时负载");
+            set_text(&self.bus_title, "主机综合负载");
             set_text(&self.bus_value, &format!("≈{:.1} W", est.system_load_w));
             set_text(&self.bus_sub, "处理器实测 + 其余硬件");
         }
 
-        // Visual battery cell capsule
+        // Visual battery capsule
         let pct = s.battery_percent.clamp(0.0, 100.0);
         let fill_w = (pct / 100.0 * 39.0).clamp(2.0, 39.0);
         let _ = self.batt_fill.SetWidth(fill_w);
         let batt_color = if s.mode == PowerMode::Charging {
-            0xFF34D399
+            if light { 0xFF4C8A70 } else { 0xFF7DB59D }
         } else if pct < 15.0 {
-            0xFFFB7185
+            0xFFD87E88
         } else if pct < 30.0 {
-            0xFFF59E0B
+            0xFFDCA15D
+        } else if light {
+            0xFF4C8A70
         } else {
-            0xFF34D399
+            0xFF7DB59D
         };
         set_border_bg(&self.batt_fill, batt_color);
         let _ = self.batt_bolt.SetVisibility(if s.mode == PowerMode::Charging {
@@ -824,20 +1099,29 @@ impl UiHandles {
             PowerMode::Unknown => "--".to_string(),
         };
         set_text(&self.batt_rate_badge, &rate_str);
-        set_text_color(&self.batt_rate_badge, if discharging { 0xFFF59E0B } else { 0xFF34D399 });
+        set_text_color(
+            &self.batt_rate_badge,
+            if discharging {
+                if light { 0xFFC27E3A } else { 0xFFDCA15D }
+            } else if light {
+                0xFF4C8A70
+            } else {
+                0xFF7DB59D
+            },
+        );
         set_text(
             &self.batt_elec_text,
             &format!("{:.2} V · {:.2} A · 健康 {:.1}%", s.voltage_v, s.battery_current_a, s.health_percent),
         );
 
-        // Proportional dual-layer luminous conduits (swells & glows with actual wattage!)
+        // Proportional matte flow conduits
         let total = (charge_w + s.package_w + rest_w).max(0.1);
         let set_conduit = |glow: &UIElement, mid: &UIElement, heavy: &UIElement, watts: f64, ref_w: f64| {
             let active = watts > 0.15;
             let norm = (watts / ref_w).clamp(0.0, 1.0);
             let _ = mid.SetOpacity(if active { 0.45 + 0.55 * norm } else { 0.0 });
-            let _ = heavy.SetOpacity(if active { ((watts - 4.0) / (ref_w * 0.85)).clamp(0.0, 0.95) } else { 0.0 });
-            let _ = glow.SetOpacity(if active { 0.18 + 0.65 * norm } else { 0.0 });
+            let _ = heavy.SetOpacity(if active { ((watts - 5.0) / (ref_w * 0.85)).clamp(0.0, 0.90) } else { 0.0 });
+            let _ = glow.SetOpacity(if active { 0.15 + 0.45 * norm } else { 0.0 });
         };
 
         if discharging {
@@ -851,7 +1135,6 @@ impl UiHandles {
         set_conduit(&self.glow_package, &self.mid_package, &self.heavy_package, s.package_w, 45.0);
         set_conduit(&self.glow_rest, &self.mid_rest, &self.heavy_rest, rest_w, 35.0);
 
-        // Update flow particle velocities
         {
             let mut r = self.flow_rates.lock().unwrap();
             r.input_w = input_w as f32;
@@ -859,19 +1142,31 @@ impl UiHandles {
             r.package_w = s.package_w as f32;
             r.rest_w = rest_w as f32;
             r.discharging = discharging;
+            r.christmas_snow = christmas;
         }
 
-        if live
-            && self.motion.IsOn().unwrap_or(false)
-            && self.settings.Visibility().ok() == Some(Visibility::Collapsed)
-            && input_w > 0.3
-        {
-            let _ = self.particles.SetVisibility(Visibility::Visible);
+        let motion_on = self.motion.IsOn().unwrap_or(false)
+            && self.settings.Visibility().ok() == Some(Visibility::Collapsed);
+        let want_particles = live && motion_on && input_w > 0.3;
+        let want_snow = motion_on && christmas;
+
+        let _ = self.particles.SetVisibility(if want_particles {
+            Visibility::Visible
+        } else {
+            Visibility::Collapsed
+        });
+        let _ = self.snow_canvas.SetVisibility(if want_snow {
+            Visibility::Visible
+        } else {
+            Visibility::Collapsed
+        });
+
+        if want_particles || want_snow {
             if !self.animation.IsRunning().unwrap_or(false) {
                 let _ = self.animation.Start();
             }
-        } else {
-            self.stop_motion();
+        } else if self.animation.IsRunning().unwrap_or(false) {
+            let _ = self.animation.Stop();
         }
 
         // Destination 1: Battery
@@ -886,42 +1181,53 @@ impl UiHandles {
         } else if s.mode == PowerMode::Charging {
             set_text(&self.dest1_title, "电池充电（实测）");
             set_text(&self.dest1_value, &format!("+{:.1} W", s.charge_w));
-            set_text(&self.dest1_sub, &format!("估算充电效率 {:.1}% · 转换损耗 ≈{:.2} W", est.charge_efficiency * 100.0, est.charge_loss_w));
+            set_text(
+                &self.dest1_sub,
+                &format!("估算充电效率 {:.1}% · 转换损耗 ≈{:.2} W", est.charge_efficiency * 100.0, est.charge_loss_w),
+            );
         } else {
             set_text(&self.dest1_title, "电池充电（实测）");
             set_text(&self.dest1_value, "+0.0 W");
             set_text(&self.dest1_sub, "电池已充满或处于保护阈值，停止充电");
         }
 
-        // Destination 2: Processor Package + 3-segment CPU/iGPU/NPU bar
+        // Destination 2: Processor Package + 4-segment CPU / iGPU / NPU / SoC bar
         let share2 = (s.package_w / total).clamp(0.0, 1.0);
         let m2_w = self.meter2_track.ActualWidth().unwrap_or(280.0).max(120.0);
         set_text(&self.dest2_title, &format!("{pkg}（实测）"));
         set_text(&self.dest2_share, &format!("{:.0}%", share2 * 100.0));
         set_text(&self.dest2_value, &format!("{:.1} W", s.package_w));
         let chip_bar_w = (share2 * m2_w).max(if s.package_w > 0.1 { 6.0 } else { 0.0 });
-        let chip_sum = (s.cpu_w + s.gpu_w + s.npu_w).max(0.001);
-        let (cpu_w, gpu_w, npu_w) = if s.cpu_w + s.gpu_w + s.npu_w > 0.05 {
+        let chip_sum = (s.cpu_w + s.gpu_w + s.npu_w + s.soc_w).max(0.001);
+        let (cpu_w, gpu_w, npu_w, soc_w) = if chip_sum > 0.05 {
             (
                 chip_bar_w * (s.cpu_w / chip_sum),
                 chip_bar_w * (s.gpu_w / chip_sum),
                 chip_bar_w * (s.npu_w / chip_sum),
+                chip_bar_w * (s.soc_w / chip_sum),
             )
         } else {
-            (chip_bar_w, 0.0, 0.0)
+            (chip_bar_w, 0.0, 0.0, 0.0)
         };
         let _ = self.seg_cpu.SetWidth(cpu_w.max(0.0));
         let _ = self.seg_igpu.SetWidth(gpu_w.max(0.0));
         let _ = self.seg_npu.SetWidth(npu_w.max(0.0));
+        let _ = self.seg_soc.SetWidth(soc_w.max(0.0));
         set_text(
             &self.dest2_sub,
-            &format!("CPU {:.1} · 核显 {:.1} · NPU {:.1} W · {}", s.cpu_w, s.gpu_w, s.npu_w, s.chip_source),
+            &format!(
+                "CPU {:.1} · 核显 {:.1} · NPU {:.1} · SoC {:.1} W",
+                s.cpu_w, s.gpu_w, s.npu_w, s.soc_w
+            ),
         );
 
-        // Destination 3: Rest of hardware + 3-segment Display/Platform/dGPU bar
+        // Destination 3: Rest of hardware (Display with live Hz / Platform+VRM+Fan / dGPU)
         let share3 = (rest_w / total).clamp(0.0, 1.0);
         let m3_w = self.meter3_track.ActualWidth().unwrap_or(280.0).max(120.0);
-        set_text(&self.dest3_title, if discharging { "其余硬件（差值实测）" } else { "其余硬件（估算）" });
+        set_text(
+            &self.dest3_title,
+            if discharging { "其余硬件（差值实测）" } else { "其余硬件（估算）" },
+        );
         set_text(&self.dest3_share, &format!("{:.0}%", share3 * 100.0));
         set_text(&self.dest3_value, &format!("≈{:.1} W", rest_w));
         let rest_bar_w = (share3 * m3_w).max(if rest_w > 0.1 { 6.0 } else { 0.0 });
@@ -930,13 +1236,16 @@ impl UiHandles {
         let _ = self.seg_plat.SetWidth((rest_bar_w * (est.platform_w / rest_sum)).max(0.0));
         let _ = self.seg_dgpu.SetWidth((rest_bar_w * (est.dgpu_w / rest_sum)).max(0.0));
 
-        set_text(&self.row_display_label, &format!("显示面板（亮度 {:.0}%）", est.brightness));
+        set_text(
+            &self.row_display_label,
+            &format!("显示面板（{:.0}% · {:.0}Hz）", est.brightness, est.refresh_hz),
+        );
         set_text(&self.row_display, &format!("≈{:.1} W", est.display_w));
         set_text(&self.row_platform, &format!("≈{:.1} W", est.platform_w));
         let dgpu_label = if s.dgpu_active {
             format!("NVIDIA 独显（负载 {}%）", s.dgpu_util)
         } else {
-            "NVIDIA 独显（休眠）".to_string()
+            "NVIDIA 独显（深度休眠）".to_string()
         };
         set_text(&self.row_dgpu_label, &dgpu_label);
         let dgpu_val = if est.dgpu_measured {
@@ -946,14 +1255,18 @@ impl UiHandles {
         };
         set_text(&self.row_dgpu, &dgpu_val);
 
-        // Live 32-column dual-layer power spectrum waveform (zero brush allocations!)
-        self.update_waveform(s);
+        self.update_waveform(s, light);
 
-        // Footer & sensor diagnostics
+        // Footer & diagnostics
+        let mode_hint = if s.is_steady_mode {
+            "稳态防抖显示（充电器模式）"
+        } else {
+            "实时 1 秒刷新"
+        };
         set_text(
             &self.footer_live,
             if live {
-                "实时采样 · 1 秒"
+                mode_hint
             } else if !s.error.is_empty() {
                 &s.error
             } else {
@@ -969,21 +1282,21 @@ impl UiHandles {
         set_text(&self.footer_health, &with_cycles(health, s.cycle_count));
 
         let diag = format!(
-            "电池: {}  ·  处理器: {}  ·  独显: {}  ·  估算校准: {}",
+            "电池: {} · 芯片: {} · 独显: {}\n供电识别: {}（{}）· 刷新率 {:.0}Hz · 模型: {}",
             if s.has_battery_ioctl { "IOCTL 原生" } else { "WMI 回退" },
-            if s.has_emi { "EMI V2 原生" } else { "WMI 回退" },
-            if s.has_nvml { "NVML 直连" } else { "未检测到" },
-            if est.calibrated { "已自校准" } else { "默认模型" },
+            if s.has_emi { "EMI V2" } else { "WMI" },
+            if s.has_nvml { "NVML 直连" } else { "无" },
+            s.charger.short_label(),
+            s.charger_signal,
+            est.refresh_hz,
+            if est.calibrated { "已自校准" } else { "物理模型" },
         );
         set_text(&self.sensor_diag_text, &diag);
     }
 
-    fn update_waveform(&self, s: &PowerSnapshot) {
+    fn update_waveform(&self, s: &PowerSnapshot, light: bool) {
         let hist = &s.history;
-        let max_val = hist
-            .iter()
-            .map(|p| p.total_w)
-            .fold(0.0f32, f32::max);
+        let max_val = hist.iter().map(|p| p.total_w).fold(0.0f32, f32::max);
         let scale = if max_val > 90.0 {
             130.0
         } else if max_val > 60.0 {
@@ -1008,16 +1321,16 @@ impl UiHandles {
         for i in 0..WAVE_BARS {
             if i < pad {
                 let _ = self.bar_tot[i].SetHeight(2.0);
-                let _ = self.bar_tot[i].SetBackground(&self.brushes.muted_bar);
+                let _ = self.bar_tot[i].SetBackground(self.brushes.muted(light));
                 let _ = self.bar_pkg[i].SetHeight(0.0);
             } else {
                 let pt = slice[i - pad];
-                let tot_h_f32 = ((pt.total_w / scale).clamp(0.0, 1.0) * 54.0).max(3.0);
-                let pkg_h_f32 = ((pt.package_w / scale).clamp(0.0, 1.0) * 54.0).min(tot_h_f32);
+                let tot_h_f32 = ((pt.total_w / scale).clamp(0.0, 1.0) * 50.0).max(3.0);
+                let pkg_h_f32 = ((pt.package_w / scale).clamp(0.0, 1.0) * 50.0).min(tot_h_f32);
                 let _ = self.bar_tot[i].SetHeight(tot_h_f32 as f64);
-                let _ = self.bar_tot[i].SetBackground(self.brushes.total_for(pt.total_w));
+                let _ = self.bar_tot[i].SetBackground(self.brushes.total_for(pt.total_w, light));
                 let _ = self.bar_pkg[i].SetHeight(pkg_h_f32 as f64);
-                let _ = self.bar_pkg[i].SetBackground(self.brushes.pkg_for(pt.total_w));
+                let _ = self.bar_pkg[i].SetBackground(self.brushes.pkg_for(pt.total_w, light));
             }
         }
     }
@@ -1035,11 +1348,11 @@ fn mode_index(mode: PowerMode) -> u8 {
 
 pub fn mode_color(mode: PowerMode) -> u32 {
     match mode {
-        PowerMode::Charging => 0xFF34D399,
-        PowerMode::Discharging => 0xFFF59E0B,
-        PowerMode::Hybrid => 0xFFFB7185,
-        PowerMode::PluggedIdle => 0xFF38BDF8,
-        PowerMode::Unknown => 0xFF64748B,
+        PowerMode::Charging => 0xFF7DB59D,
+        PowerMode::Discharging => 0xFFDCA15D,
+        PowerMode::Hybrid => 0xFFD87E88,
+        PowerMode::PluggedIdle => 0xFF83A8C7,
+        PowerMode::Unknown => 0xFF7A8796,
     }
 }
 

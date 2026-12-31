@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
 
 use crate::flyout::{ButtonId, DockEdge, FlyForm};
 use crate::sampler::{PowerMode, PowerSnapshot};
-use crate::theme::{FestiveKind, ThemePalette, format_duration_hours, load_color, load_tier_label};
+use crate::theme::{FestiveKind, ThemePalette, format_duration_hours, load_color_for, load_tier_label};
 
 pub const CARD_W_DIP: f32 = 344.0;
 pub const CARD_H_DIP: f32 = 434.0;
@@ -147,7 +147,7 @@ fn derive(snap: Option<&PowerSnapshot>, theme: &ThemePalette) -> UiData {
     let discharging = matches!(s.mode, PowerMode::Discharging | PowerMode::Hybrid);
     let system_load_w = if discharging { s.discharge_w } else { est.system_load_w };
     let hero_w = if discharging { s.discharge_w } else { est.adapter_output_w };
-    let l_color = load_color(system_load_w);
+    let l_color = load_color_for(system_load_w, theme.is_light);
 
     let (hero_label, hero_watts, charger_text) = if discharging {
         (
@@ -201,13 +201,13 @@ fn derive(snap: Option<&PowerSnapshot>, theme: &ThemePalette) -> UiData {
 
     let pct = s.battery_percent.clamp(0.0, 100.0);
     let batt_col = if s.mode == PowerMode::Charging {
-        0xFF34D399
+        theme.accent_battery
     } else if pct < 15.0 {
-        0xFFFB7185
+        0xFFD87E88
     } else if pct < 30.0 {
-        0xFFF59E0B
+        0xFFDCA15D
     } else {
-        0xFF34D399
+        theme.accent_battery
     };
     let batt_rate = match s.mode {
         PowerMode::Charging => format!("+{:.1} W", s.charge_w),
@@ -215,7 +215,11 @@ fn derive(snap: Option<&PowerSnapshot>, theme: &ThemePalette) -> UiData {
         PowerMode::PluggedIdle => "满电".to_string(),
         PowerMode::Unknown => "--".to_string(),
     };
-    let batt_rate_color = if discharging { 0xFFF59E0B } else { 0xFF34D399 };
+    let batt_rate_color = if discharging {
+        if theme.is_light { 0xFFC27E3A } else { 0xFFDCA15D }
+    } else {
+        theme.accent_battery
+    };
 
     let denom = system_load_w.max(s.package_w + est.rest_w).max(0.1);
     let non_dgpu_rest = (est.rest_w - est.dgpu_w).max(0.0);
@@ -267,15 +271,7 @@ fn derive(snap: Option<&PowerSnapshot>, theme: &ThemePalette) -> UiData {
         } else {
             let w = slice[i - pad].total_w;
             let h = ((w / scale).clamp(0.0, 1.0) * 20.0).max(2.5);
-            let col = if w < 15.0 {
-                0xFF2DD4BF
-            } else if w < 35.0 {
-                0xFF38BDF8
-            } else if w < 60.0 {
-                0xFFF59E0B
-            } else {
-                0xFFFB7185
-            };
+            let col = load_color_for(w as f64, theme.is_light);
             bars.push((h, col));
         }
     }
@@ -775,29 +771,31 @@ unsafe fn draw_card(p: &Painter, v: &FlyView, d: &UiData) {
         }
     }
 
-    // ---- Header (y 12..34) ----
-    p.fill_rrect(14.0, 13.0, 20.0, 20.0, 6.0, pal.accent_primary);
-    p.bolt(24.0, 23.0, 13.0, 0xFF0B1220);
+    // ---- Header (y 12..34) — minimalist white macOS squircle badge ----
+    p.fill_rrect(14.0, 13.0, 20.0, 20.0, 5.5, 0xFFFAFAFC);
+    p.stroke_rrect(14.0, 13.0, 20.0, 20.0, 5.5, 0.8, 0xFFD8DEE6);
+    p.draw_arc(24.0, 23.0, 6.8, -135.0, 250.0, 1.8, 0xFF4F7694);
+    p.bolt(24.0, 23.0, 9.2, 0xFF232B35);
     p.text("Power Lens", 38.0, 13.0, 96.0, 20.0, 14.5, true, pal.text_primary, StringAlignmentNear);
 
     if pal.festive != FestiveKind::None {
         let (label, col) = match pal.festive {
-            FestiveKind::Christmas => ("圣诞", 0xFFF7D88B),
-            _ => ("新春", 0xFFF7D88B),
+            FestiveKind::Christmas => ("❄ 圣诞", 0xFFE8CC94),
+            _ => ("🏮 新春", 0xFFEDD08F),
         };
         let tw = p.measure(label, 9.5, true);
-        let pill_w = tw + 12.0;
+        let pill_w = tw + 10.0;
         let x = 38.0 + 82.0;
-        p.fill_rrect(x, 15.0, pill_w, 16.0, 8.0, pa(0xFFF4C97A, 0x24));
-        p.text(label, x + 6.0, 15.0, pill_w - 12.0, 16.0, 9.5, true, col, StringAlignmentCenter);
+        p.fill_rrect(x, 15.0, pill_w, 16.0, 8.0, pa(0xFFE2C181, 0x26));
+        p.text(label, x + 5.0, 15.0, pill_w - 10.0, 16.0, 9.5, true, col, StringAlignmentCenter);
     }
 
     // status pill
     let status_w = p.measure(d.status_text, 10.8, true);
     let pill_w = 8.0 + 6.0 + 5.0 + status_w + 8.0;
     let pill_x = 330.0 - pill_w;
-    p.fill_rrect(pill_x, 13.0, pill_w, 20.0, 10.0, pa(d.mode_color, 0x1A));
-    p.stroke_rrect(pill_x, 13.0, pill_w, 20.0, 10.0, 1.0, pa(d.mode_color, 0x4D));
+    p.fill_rrect(pill_x, 13.0, pill_w, 20.0, 10.0, pal.card_bg);
+    p.stroke_rrect(pill_x, 13.0, pill_w, 20.0, 10.0, 1.0, pal.card_border);
     p.fill_ellipse(pill_x + 8.0 + 3.0, 23.0, 3.0, 3.0, d.mode_color);
     p.text(
         d.status_text,
@@ -807,7 +805,7 @@ unsafe fn draw_card(p: &Painter, v: &FlyView, d: &UiData) {
         20.0,
         10.8,
         true,
-        0xFFE2F2FF,
+        pal.text_primary,
         StringAlignmentNear,
     );
 
@@ -817,11 +815,11 @@ unsafe fn draw_card(p: &Painter, v: &FlyView, d: &UiData) {
 
     p.text(d.hero_label, 26.0, 52.0, 200.0, 14.0, 11.0, false, pal.text_secondary, StringAlignmentNear);
     let tier_w = p.measure(d.tier_label, 10.0, true) + 12.0;
-    p.fill_rrect(318.0 - tier_w, 51.0, tier_w, 16.0, 7.0, pa(d.load_color, 0x1A));
+    p.fill_rrect(318.0 - tier_w, 51.0, tier_w, 16.0, 7.0, pa(d.load_color, 0x1E));
     p.text(d.tier_label, 318.0 - tier_w + 6.0, 51.0, tier_w - 12.0, 16.0, 10.0, true, d.load_color, StringAlignmentCenter);
 
     p.text(&d.hero_watts, 26.0, 68.0, 190.0, 36.0, 28.0, true, pal.text_primary, StringAlignmentNear);
-    p.text(&d.charger_text, 160.0, 86.0, 158.0, 16.0, 10.8, false, 0xFF8B9BB0, StringAlignmentFar);
+    p.text(&d.charger_text, 160.0, 86.0, 158.0, 16.0, 10.8, false, pal.text_secondary, StringAlignmentFar);
 
     let gauge_w = 292.0;
     p.fill_rrect(26.0, 108.0, gauge_w, 6.0, 3.0, pal.track_bg);
@@ -831,7 +829,7 @@ unsafe fn draw_card(p: &Painter, v: &FlyView, d: &UiData) {
     }
 
     p.clock_icon(31.0, 126.5, 4.6, pal.accent_primary);
-    p.text(&d.time_text, 40.0, 118.0, 278.0, 16.0, 11.0, true, 0xFFDCE8F5, StringAlignmentNear);
+    p.text(&d.time_text, 40.0, 118.0, 278.0, 16.0, 11.0, true, pal.text_primary, StringAlignmentNear);
 
     // ---- Battery card (14,158,316,50) ----
     p.fill_rrect(14.0, 158.0, 316.0, 50.0, 10.0, pal.card_bg);
@@ -839,8 +837,8 @@ unsafe fn draw_card(p: &Painter, v: &FlyView, d: &UiData) {
 
     let bx = 25.0;
     let by = 174.0;
-    p.fill_rrect(bx, by, 38.0, 18.0, 4.0, 0xFF0D141F);
-    p.stroke_rrect(bx, by, 38.0, 18.0, 4.0, 1.4, 0xFF526680);
+    p.fill_rrect(bx, by, 38.0, 18.0, 4.0, pal.battery_shell_bg);
+    p.stroke_rrect(bx, by, 38.0, 18.0, 4.0, 1.4, pal.battery_shell_border);
     let inner_w = 31.0f32;
     let batt_fill_w = (((d.batt_pct / 100.0) * inner_w as f64) as f32)
         .clamp(if d.live { 2.0 } else { 0.0 }, inner_w);
@@ -850,10 +848,10 @@ unsafe fn draw_card(p: &Painter, v: &FlyView, d: &UiData) {
     if d.batt_charging {
         p.bolt(bx + 19.0, by + 9.0, 10.0, 0xFFFFFFFF);
     }
-    p.fill_rrect(bx + 39.5, by + 5.0, 2.5, 8.0, 1.2, 0xFF526680);
+    p.fill_rrect(bx + 39.5, by + 5.0, 2.5, 8.0, 1.2, pal.battery_shell_border);
 
     p.text(&d.batt_main, 74.0, 167.0, 168.0, 15.0, 11.5, true, pal.text_primary, StringAlignmentNear);
-    p.text(&d.batt_sub, 74.0, 182.0, 168.0, 13.0, 10.0, false, 0xFF8B9BB0, StringAlignmentNear);
+    p.text(&d.batt_sub, 74.0, 182.0, 168.0, 13.0, 10.0, false, pal.text_secondary, StringAlignmentNear);
     p.text(&d.batt_rate, 246.0, 171.0, 73.0, 24.0, 12.0, true, d.batt_rate_color, StringAlignmentFar);
 
     // ---- Breakdown card (14,216,316,114) ----
@@ -862,7 +860,7 @@ unsafe fn draw_card(p: &Painter, v: &FlyView, d: &UiData) {
 
     let bar_x = 25.0;
     let bar_max = 294.0;
-    let row_colors = [pal.accent_primary, pal.accent_rest, 0xFFE879F9];
+    let row_colors = [pal.accent_primary, pal.accent_rest, if pal.is_light { 0xFFA46380 } else { 0xFFCC8CA8 }];
     let rows = [
         (d.pkg_label.as_str(), d.pkg_val.as_str(), d.pkg_frac),
         ("其余硬件（屏幕/平台）", d.rest_val.as_str(), d.rest_frac),
@@ -938,50 +936,32 @@ unsafe fn draw_card(p: &Painter, v: &FlyView, d: &UiData) {
                     )
                 } else {
                     (
-                        pa(
-                            0xFFFFFF,
-                            if pressed {
-                                0x28
-                            } else if hovered {
-                                0x22
-                            } else {
-                                0x14
-                            },
-                        ),
-                        pa(0xFFFFFF, if active { 0x3A } else { 0x22 }),
-                        0xFFDCE8F5,
+                        if pressed || hovered { pal.button_hover_bg } else { pal.button_bg },
+                        pal.button_border,
+                        pal.text_primary,
                         "置顶",
                     )
                 }
             }
             ButtonId::Settings => (
-                pa(
-                    0xFFFFFF,
-                    if pressed {
-                        0x28
-                    } else if hovered {
-                        0x22
-                    } else {
-                        0x14
-                    },
-                ),
-                pa(0xFFFFFF, if active { 0x3A } else { 0x22 }),
-                0xFFDCE8F5,
+                if pressed || hovered { pal.button_hover_bg } else { pal.button_bg },
+                pal.button_border,
+                pal.text_primary,
                 "设置",
             ),
             ButtonId::Exit => (
                 pa(
-                    0xFFFB7185,
+                    0xFFD87E88,
                     if pressed {
-                        0x30
+                        0x38
                     } else if hovered {
-                        0x28
+                        0x2E
                     } else {
-                        0x1A
+                        0x20
                     },
                 ),
-                pa(0xFFFB7185, if active { 0x66 } else { 0x44 }),
-                0xFFFDA4AF,
+                pa(0xFFD87E88, if active { 0x80 } else { 0x55 }),
+                if pal.is_light { 0xFFB84A58 } else { 0xFFE89CA4 },
                 "退出",
             ),
         };
@@ -1025,6 +1005,7 @@ unsafe fn draw_compact(p: &Painter, v: &FlyView, d: &UiData) {
     );
 
     let cy = 30.0;
+    let w_dip = (wpx / sc).max(96.0);
     // Status glow + dot
     p.fill_ellipse(17.0, cy, 7.0, 7.0, pa(d.mode_color, 0x26));
     p.fill_ellipse(17.0, cy, 4.0, 4.0, d.mode_color);
@@ -1034,27 +1015,38 @@ unsafe fn draw_compact(p: &Painter, v: &FlyView, d: &UiData) {
     } else {
         "--".to_string()
     };
-    p.text(&total_w_text, 27.0, 14.0, 72.0, 32.0, 16.5, true, pal.text_primary, StringAlignmentNear);
+    let total_box_w = if w_dip < 130.0 { (w_dip - 34.0).max(48.0) } else { 72.0 };
+    p.text(&total_w_text, 27.0, 14.0, total_box_w, 32.0, 16.5, true, pal.text_primary, StringAlignmentNear);
 
-    // vertical divider
-    p.draw_line(102.0, 16.0, 102.0, 44.0, 1.0, pa(0xFFFFFFFF, 0x22));
+    if w_dip >= 145.0 {
+        // vertical divider (theme-aware!)
+        p.draw_line(102.0, 16.0, 102.0, 44.0, 1.0, pal.divider);
 
-    let cpu_text = if d.live {
-        format!("{:.1}W", d.cpu_w)
-    } else {
-        "--".to_string()
-    };
-    let gpu_text = if d.live {
-        format!("{:.1}W", d.gpu_w)
-    } else {
-        "--".to_string()
-    };
+        let cpu_text = if d.live {
+            format!("{:.1}W", d.cpu_w)
+        } else {
+            "--".to_string()
+        };
+        let gpu_text = if d.live {
+            format!("{:.1}W", d.gpu_w)
+        } else {
+            "--".to_string()
+        };
 
-    p.text("CPU", 110.0, 12.0, 58.0, 12.0, 9.0, false, pal.text_secondary, StringAlignmentNear);
-    p.text(&cpu_text, 110.0, 26.0, 58.0, 22.0, 12.5, true, pal.accent_primary, StringAlignmentNear);
+        if w_dip >= 205.0 {
+            let col_w = ((w_dip - 118.0) * 0.5).max(44.0);
+            p.text("CPU", 110.0, 12.0, col_w, 12.0, 9.0, false, pal.text_secondary, StringAlignmentNear);
+            p.text(&cpu_text, 110.0, 26.0, col_w, 22.0, 12.5, true, pal.accent_primary, StringAlignmentNear);
 
-    p.text("GPU", 175.0, 12.0, 56.0, 12.0, 9.0, false, pal.text_secondary, StringAlignmentNear);
-    p.text(&gpu_text, 175.0, 26.0, 56.0, 22.0, 12.5, true, pal.accent_rest, StringAlignmentNear);
+            let gx = 114.0 + col_w;
+            p.text("GPU", gx, 12.0, col_w, 12.0, 9.0, false, pal.text_secondary, StringAlignmentNear);
+            p.text(&gpu_text, gx, 26.0, col_w, 22.0, 12.5, true, pal.accent_rest, StringAlignmentNear);
+        } else {
+            let col_w = (w_dip - 118.0).max(32.0);
+            p.text("CPU", 110.0, 12.0, col_w, 12.0, 9.0, false, pal.text_secondary, StringAlignmentNear);
+            p.text(&cpu_text, 110.0, 26.0, col_w, 22.0, 12.5, true, pal.accent_primary, StringAlignmentNear);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

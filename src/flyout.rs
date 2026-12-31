@@ -33,14 +33,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CREATESTRUCTW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-    GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST,
-    IDC_ARROW, IDC_HAND, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, LoadCursorW,
-    MA_NOACTIVATE, MF_CHECKED, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassExW, SW_HIDE,
-    SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetCursor,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, WA_INACTIVE, WM_ACTIVATE, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY,
-    WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_POPUP,
+    DestroyWindow, GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, GetWindowRect, HWND_NOTOPMOST,
+    HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE,
+    LoadCursorW, MA_NOACTIVATE, MF_CHECKED, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassExW,
+    SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, WA_INACTIVE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_DPICHANGED,
+    WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_NCCREATE, WM_NCDESTROY, WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows_core::Result;
 
@@ -852,7 +853,6 @@ impl TrayFlyout {
             let s = self.inner.borrow();
             (s.form, s.card_w_dip, s.card_h_dip)
         };
-        let _ = (card_w_dip, card_h_dip);
         let s = state.start_rect;
         let e = state.edge;
         match form {
@@ -1242,7 +1242,21 @@ impl TrayFlyout {
                 unsafe {
                     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 }
+                self.hwnd.set(0);
                 None
+            }
+            WM_CAPTURECHANGED => {
+                let changed = {
+                    let mut s = self.inner.borrow_mut();
+                    let had = s.drag.is_some() || s.pressed.is_some();
+                    s.drag = None;
+                    s.pressed = None;
+                    had
+                };
+                if changed {
+                    self.repaint();
+                }
+                Some(LRESULT(0))
             }
             WM_ACTIVATE => {
                 let state = (wparam.0 & 0xFFFF) as u32;
@@ -1458,6 +1472,19 @@ unsafe extern "system" fn wndproc(
         return result;
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+impl Drop for TrayFlyout {
+    fn drop(&mut self) {
+        let h = self.hwnd();
+        if !h.0.is_null() {
+            unsafe {
+                SetWindowLongPtrW(h, GWLP_USERDATA, 0);
+                let _ = DestroyWindow(h);
+            }
+            self.hwnd.set(0);
+        }
+    }
 }
 
 fn compute_anchor(hwnd: HWND, w: i32, h: i32) -> (i32, i32) {

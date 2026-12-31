@@ -25,6 +25,8 @@ use windows_core::{PCWSTR, Result};
 
 const TRAY_MESSAGE: u32 = WM_APP + 0x41;
 const TRAY_ID: u32 = 1;
+const WM_POWERBROADCAST: u32 = 0x0218;
+const PBT_APMPOWERSTATUSCHANGE: usize = 0x000A;
 
 pub struct TrayCallbacks {
     /// Left click: open (or close) the floating flyout.
@@ -34,6 +36,8 @@ pub struct TrayCallbacks {
     /// Right click: pop up the tray context menu (main window / flyout forms / exit).
     pub on_tray_menu: Box<dyn Fn() + Send>,
     pub on_visibility_changed: Box<dyn Fn(bool) + Send>,
+    /// Fired immediately on Windows AC/PD plug-in or unplug (`WM_POWERBROADCAST`).
+    pub on_power_change: Box<dyn Fn() + Send>,
 }
 
 struct TrayState {
@@ -220,7 +224,11 @@ unsafe extern "system" fn subclass_proc(
         }
         return LRESULT(0);
     }
-    if msg == WM_SIZE {
+    if msg == WM_POWERBROADCAST && wparam.0 == PBT_APMPOWERSTATUSCHANGE {
+        if let Some(state) = tray_state().0.as_ref() {
+            (state.callbacks.on_power_change)();
+        }
+    } else if msg == WM_SIZE {
         let minimized = wparam.0 as u32 == SIZE_MINIMIZED;
         let visible = !minimized && IsWindowVisible(hwnd).as_bool();
         if let Some(state) = tray_state().0.as_ref() {

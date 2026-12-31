@@ -2,15 +2,15 @@
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       RequestedTheme="Dark"
-      Background="#FF0B0F17">
+      Background="#FF1A1F26">
   <Grid.RowDefinitions>
-    <RowDefinition Height="54" />
+    <RowDefinition Height="52" />
     <RowDefinition Height="*" />
-    <RowDefinition Height="38" />
+    <RowDefinition Height="36" />
   </Grid.RowDefinitions>
 
-  <!-- Title bar drag region -->
-  <Grid x:Name="DragRegion" Grid.Row="0" Margin="20,0,260,0" Background="Transparent">
+  <!-- Clean Matte macOS-style Unified Toolbar Header -->
+  <Grid x:Name="DragRegion" Grid.Row="0" Margin="18,0,300,0" Background="Transparent">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="Auto" />
       <ColumnDefinition Width="Auto" />
@@ -19,122 +19,142 @@
     </Grid.ColumnDefinitions>
     <Image Grid.Column="0" Source="Assets/AppIcon.png" Width="28" Height="28" VerticalAlignment="Center" Margin="0,0,10,0" />
     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,14,0">
-      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <TextBlock x:Name="AppTitleText" Text="Power Lens" FontFamily="Segoe UI Variable Display" FontSize="18" FontWeight="SemiBold" Foreground="#FFF1F5F9" VerticalAlignment="Center" />
-        <Border x:Name="FestiveBadge" Visibility="Collapsed" CornerRadius="10" Padding="8,2" VerticalAlignment="Center"
-                Background="#22F4C97A" BorderBrush="#66F4C97A" BorderThickness="1">
-          <TextBlock x:Name="FestiveBadgeText" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.5" FontWeight="SemiBold" Foreground="#FFF7D88B" />
+      <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+        <TextBlock x:Name="AppTitleText" Text="Power Lens" FontFamily="Segoe UI Variable Display" FontSize="17" FontWeight="SemiBold" Foreground="#FFEDF1F5" VerticalAlignment="Center" />
+        <Border x:Name="FestiveBadge" Visibility="Collapsed" CornerRadius="9" Padding="7,1.5" VerticalAlignment="Center"
+                Background="#26E2C181" BorderBrush="#66E2C181" BorderThickness="1">
+          <TextBlock x:Name="FestiveBadgeText" Text="" FontFamily="Microsoft YaHei UI" FontSize="10" FontWeight="SemiBold" Foreground="#FFE8CC94" />
         </Border>
       </StackPanel>
-      <TextBlock x:Name="AppSubTitleText" Text="实时功率流向与能耗仪表" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF7D90A8" Margin="0,-2,0,0" />
+      <TextBlock x:Name="AppSubTitleText" Text="笔记本实时功率与能耗仪表" FontFamily="Microsoft YaHei UI" FontSize="10.2" Foreground="#FF8C99A8" Margin="0,-2,0,0" />
     </StackPanel>
 
-    <!-- Live Mode + Charger Status Pill -->
-    <Border x:Name="StatusPill" Grid.Column="2" CornerRadius="14" Padding="12,5" VerticalAlignment="Center"
-            Background="#1A38BDF8" BorderBrush="#4D38BDF8" BorderThickness="1">
+    <!-- Matte macOS Status Segmented Pill -->
+    <Border x:Name="StatusPill" Grid.Column="2" CornerRadius="12" Padding="11,4.5" VerticalAlignment="Center"
+            Background="#FF272E38" BorderBrush="#FF374250" BorderThickness="1">
       <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-        <Border x:Name="StatusDot" Width="7" Height="7" CornerRadius="4" Background="#FF38BDF8" VerticalAlignment="Center" />
-        <TextBlock x:Name="StatusText" Text="正在连接传感器" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFE2F2FF" VerticalAlignment="Center" />
-        <Border Width="1" Height="11" Background="#33FFFFFF" VerticalAlignment="Center" />
-        <TextBlock x:Name="ChargerPillText" Text="检测中" FontFamily="Microsoft YaHei UI" FontSize="11.5" Foreground="#FF9EB4CC" VerticalAlignment="Center" />
+        <Border x:Name="StatusDot" Width="7" Height="7" CornerRadius="4" Background="#FF83A8C7" VerticalAlignment="Center" />
+        <TextBlock x:Name="StatusText" Text="正在连接传感器" FontFamily="Microsoft YaHei UI" FontSize="11.8" FontWeight="SemiBold" Foreground="#FFEDF1F5" VerticalAlignment="Center" />
+        <Border x:Name="StatusSep" Width="1" Height="11" Background="#FF3C4756" VerticalAlignment="Center" />
+        <TextBlock x:Name="ChargerPillText" Text="检测中" FontFamily="Microsoft YaHei UI" FontSize="11.2" Foreground="#FFA2AEBC" VerticalAlignment="Center" />
       </StackPanel>
     </Border>
   </Grid>
 
-  <!-- Sleek Title Bar Action Controls -->
-  <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,148,0" VerticalAlignment="Center" Spacing="6">
-    <Border x:Name="EcoPill" CornerRadius="11" Padding="9,4" Background="#141F2E" BorderBrush="#26354A" BorderThickness="1" VerticalAlignment="Center"
-            ToolTipService.ToolTip="最小化或关闭至托盘后自动启用低功耗后台节能模式">
+  <!-- Right Toolbar Controls (Clean Matte macOS Style) -->
+  <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,146,0" VerticalAlignment="Center" Spacing="6">
+    <Border x:Name="RefreshModePill" CornerRadius="9" Padding="9,4" Background="#FF272E38" BorderBrush="#FF374250" BorderThickness="1" VerticalAlignment="Center"
+            ToolTipService.ToolTip="当前功率显示模式（可在设置中切换充电器稳态显示或 1 秒实时刷新）">
       <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-        <FontIcon Glyph="&#xEC0A;" FontFamily="Segoe Fluent Icons" FontSize="11" Foreground="#FF34D399" />
-        <TextBlock x:Name="EcoPillText" Text="极省电后台" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#FF94A3B8" VerticalAlignment="Center" />
+        <Border x:Name="RefreshModeDot" Width="6" Height="6" CornerRadius="3" Background="#FF7DB59D" VerticalAlignment="Center" />
+        <TextBlock x:Name="RefreshModeText" Text="稳态显示" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#FFA2AEBC" VerticalAlignment="Center" />
       </StackPanel>
     </Border>
-    <ToggleButton x:Name="PinButton" Width="36" Height="32" Padding="0" CornerRadius="8"
-                  Background="#14FFFFFF" BorderBrush="#24FFFFFF" BorderThickness="1"
+    <Border x:Name="EcoPill" CornerRadius="9" Padding="8,4" Background="#FF272E38" BorderBrush="#FF374250" BorderThickness="1" VerticalAlignment="Center"
+            ToolTipService.ToolTip="隐藏至托盘后自动启用低功耗后台节能模式">
+      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <FontIcon Glyph="&#xEC0A;" FontFamily="Segoe Fluent Icons" FontSize="10.5" Foreground="#FF7DB59D" />
+        <TextBlock x:Name="EcoPillText" Text="极省电" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#FFA2AEBC" VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+    <ToggleButton x:Name="PinButton" Width="34" Height="30" Padding="0" CornerRadius="8"
+                  Background="#FF272E38" BorderBrush="#FF3A4554" BorderThickness="1"
                   ToolTipService.ToolTip="窗口置顶">
-      <FontIcon Glyph="&#xE718;" FontFamily="Segoe Fluent Icons" FontSize="13.5" Foreground="#FFDCE8F5" />
+      <FontIcon x:Name="PinIcon" Glyph="&#xE718;" FontFamily="Segoe Fluent Icons" FontSize="13" Foreground="#FFCFD8E3" />
     </ToggleButton>
-    <Button x:Name="OpenSettings" Width="36" Height="32" Padding="0" CornerRadius="8"
-            Background="#14FFFFFF" BorderBrush="#24FFFFFF" BorderThickness="1"
-            ToolTipService.ToolTip="外观、节日皮肤与节能设置">
-      <FontIcon Glyph="&#xE713;" FontFamily="Segoe Fluent Icons" FontSize="14" Foreground="#FFDCE8F5" />
+    <Button x:Name="OpenSettings" Width="34" Height="30" Padding="0" CornerRadius="8"
+            Background="#FF272E38" BorderBrush="#FF3A4554" BorderThickness="1"
+            ToolTipService.ToolTip="主题、莫兰迪皮肤与功率显示设置">
+      <FontIcon x:Name="SettingsIcon" Glyph="&#xE713;" FontFamily="Segoe Fluent Icons" FontSize="13.5" Foreground="#FFCFD8E3" />
     </Button>
   </StackPanel>
 
-  <!-- Main Instrument Surface -->
-  <Border x:Name="Surface" Grid.Row="1" Margin="18,2,18,6" Background="#FF101622" BorderBrush="#FF212D40"
-          BorderThickness="1" CornerRadius="18">
+  <!-- Subtle Header Bottom Hairline -->
+  <Border x:Name="HeaderDivider" Grid.Row="0" Height="1" VerticalAlignment="Bottom" Background="#FF303945" IsHitTestVisible="False" />
+
+  <!-- Main Matte Instrument Surface -->
+  <Border x:Name="Surface" Grid.Row="1" Margin="16,10,16,4" Background="#FF20262E" BorderBrush="#FF313A46"
+          BorderThickness="1" CornerRadius="14">
     <Grid>
-      <!-- Subtle top holiday ribbon hairline (zero interference with text) -->
-      <Border x:Name="FestiveTopLine" Height="2.5" VerticalAlignment="Top" Margin="24,0,24,0" CornerRadius="2"
-              Visibility="Collapsed" IsHitTestVisible="False" Background="#88F4C97A" />
+      <!-- Subtle festive top ribbon hairline -->
+      <Border x:Name="FestiveTopLine" Height="2" VerticalAlignment="Top" Margin="20,0,20,0" CornerRadius="1"
+              Visibility="Collapsed" IsHitTestVisible="False" Background="#99E2C181" />
 
-      <!-- Christmas subtle corner decoration layer (strictly behind cards, low opacity) -->
+      <!-- Christmas background decoration + Animated Falling Snowflake Particles (behind cards, non-intrusive) -->
       <Grid x:Name="ChristmasDecor" Visibility="Collapsed" IsHitTestVisible="False">
-        <!-- Warm fairy light dots along top-left & top-right edge -->
-        <StackPanel Orientation="Horizontal" Spacing="26" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="28,7,0,0" Opacity="0.45">
-          <Ellipse Width="4" Height="4" Fill="#FFF4C97A" />
-          <Ellipse Width="3.5" Height="3.5" Fill="#FF4ADE80" />
-          <Ellipse Width="4" Height="4" Fill="#FFF27D89" />
-          <Ellipse Width="3.5" Height="3.5" Fill="#FFF4C97A" />
+        <StackPanel Orientation="Horizontal" Spacing="24" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="24,6,0,0" Opacity="0.45">
+          <Ellipse Width="3.5" Height="3.5" Fill="#FFE2C181" />
+          <Ellipse Width="3" Height="3" Fill="#FF76C797" />
+          <Ellipse Width="3.5" Height="3.5" Fill="#FFD47E88" />
+          <Ellipse Width="3" Height="3" Fill="#FFE2C181" />
         </StackPanel>
-        <StackPanel Orientation="Horizontal" Spacing="26" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,7,28,0" Opacity="0.45">
-          <Ellipse Width="3.5" Height="3.5" Fill="#FFF4C97A" />
-          <Ellipse Width="4" Height="4" Fill="#FFF27D89" />
-          <Ellipse Width="3.5" Height="3.5" Fill="#FF4ADE80" />
-          <Ellipse Width="4" Height="4" Fill="#FFF4C97A" />
+        <StackPanel Orientation="Horizontal" Spacing="24" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,24,0" Opacity="0.45">
+          <Ellipse Width="3" Height="3" Fill="#FFE2C181" />
+          <Ellipse Width="3.5" Height="3.5" Fill="#FFD47E88" />
+          <Ellipse Width="3" Height="3" Fill="#FF76C797" />
+          <Ellipse Width="3.5" Height="3.5" Fill="#FFE2C181" />
         </StackPanel>
-        <!-- Minimalist geometric snowflakes in empty top-right & bottom-left corners -->
-        <Canvas Width="90" Height="90" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,12,12,0" Opacity="0.16">
-          <Path Data="M45,10 V80 M10,45 H80 M20,20 L70,70 M70,20 L20,70 M38,18 L45,25 L52,18 M38,72 L45,65 L52,72 M18,38 L25,45 L18,52 M72,38 L65,45 L72,52"
-                Stroke="#FFDFF5EC" StrokeThickness="1.8" />
+        <!-- Static delicate corner snowflakes -->
+        <Canvas Width="80" Height="80" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,12,12,0" Opacity="0.16">
+          <Path Data="M40,8 V72 M8,40 H72 M18,18 L62,62 M62,18 L18,62 M34,15 L40,21 L46,15 M34,65 L40,59 L46,65"
+                Stroke="#FFE8F5EE" StrokeThickness="1.6" />
         </Canvas>
-        <Canvas Width="72" Height="72" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,0,10" Opacity="0.13">
-          <Path Data="M36,8 V64 M8,36 H64 M16,16 L56,56 M56,16 L16,56" Stroke="#FFDFF5EC" StrokeThickness="1.6" />
-        </Canvas>
+        <!-- Animated gentle falling snowflake particles -->
+        <Viewbox Stretch="UniformToFill" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+          <Canvas x:Name="SnowCanvas" Width="1100" Height="560" IsHitTestVisible="False">
+            <Ellipse x:Name="Snow0" Width="5.5" Height="5.5" Fill="#70FFFFFF" />
+            <Ellipse x:Name="Snow1" Width="3.5" Height="3.5" Fill="#58FFFFFF" />
+            <Ellipse x:Name="Snow2" Width="4.8" Height="4.8" Fill="#66E6F4EC" />
+            <Ellipse x:Name="Snow3" Width="3.0" Height="3.0" Fill="#4EFFFFFF" />
+            <Ellipse x:Name="Snow4" Width="6.0" Height="6.0" Fill="#5AE8F6F0" />
+            <Ellipse x:Name="Snow5" Width="4.0" Height="4.0" Fill="#62FFFFFF" />
+            <Ellipse x:Name="Snow6" Width="3.2" Height="3.2" Fill="#4CFFFFFF" />
+            <Ellipse x:Name="Snow7" Width="5.2" Height="5.2" Fill="#64F7E8C8" />
+            <Ellipse x:Name="Snow8" Width="4.2" Height="4.2" Fill="#5CFFFFFF" />
+            <Ellipse x:Name="Snow9" Width="3.5" Height="3.5" Fill="#52E6F4EC" />
+            <Ellipse x:Name="Snow10" Width="5.8" Height="5.8" Fill="#5EFFFFFF" />
+            <Ellipse x:Name="Snow11" Width="3.0" Height="3.0" Fill="#4AFFFFFF" />
+            <Ellipse x:Name="Snow12" Width="4.6" Height="4.6" Fill="#60F7E8C8" />
+            <Ellipse x:Name="Snow13" Width="3.8" Height="3.8" Fill="#54FFFFFF" />
+            <Ellipse x:Name="Snow14" Width="5.0" Height="5.0" Fill="#5CE8F6F0" />
+            <Ellipse x:Name="Snow15" Width="3.4" Height="3.4" Fill="#4EFFFFFF" />
+          </Canvas>
+        </Viewbox>
       </Grid>
 
-      <!-- Spring Festival subtle corner decoration layer (strictly behind cards, low opacity) -->
+      <!-- Spring Festival subtle corner decoration layer (behind cards, non-intrusive) -->
       <Grid x:Name="SpringDecor" Visibility="Collapsed" IsHitTestVisible="False">
-        <!-- Subtle golden cloud motif (祥云) in top-right & bottom-left corners -->
-        <Canvas Width="120" Height="64" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,16,0" Opacity="0.20">
-          <Path Data="M16,38 C16,24 30,20 40,26 C46,14 66,14 72,26 C84,22 98,28 96,40 C95,48 84,50 74,48 H28 C20,48 16,44 16,38 Z"
-                Stroke="#FFF7CA72" StrokeThickness="1.8" Fill="Transparent" />
-          <Ellipse Canvas.Left="100" Canvas.Top="16" Width="5" Height="5" Fill="#FFF7CA72" />
-          <Ellipse Canvas.Left="88" Canvas.Top="10" Width="3" Height="3" Fill="#FFFB9A72" />
+        <Canvas Width="116" Height="60" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,16,0" Opacity="0.20">
+          <Path Data="M16,36 C16,22 30,18 40,24 C46,12 66,12 72,24 C84,20 96,26 94,38 C93,46 82,48 72,46 H28 C20,46 16,42 16,36 Z"
+                Stroke="#FFE6C27A" StrokeThickness="1.7" Fill="Transparent" />
+          <Ellipse Canvas.Left="98" Canvas.Top="14" Width="4.5" Height="4.5" Fill="#FFE6C27A" />
         </Canvas>
-        <Canvas Width="110" Height="56" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="16,0,0,8" Opacity="0.16">
-          <Path Data="M10,36 C10,24 24,20 34,26 C40,14 58,14 64,26 C74,22 86,28 84,38 C82,45 72,46 62,45 H22 C14,45 10,41 10,36 Z"
-                Stroke="#FFF7CA72" StrokeThickness="1.6" Fill="Transparent" />
-        </Canvas>
-        <!-- Tiny minimalist lantern pendant on top-left corner -->
-        <Canvas Width="36" Height="58" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,4,0,0" Opacity="0.24">
-          <Path Data="M18,0 V10 M12,12 H24 M12,34 H24 M18,34 V46 M15,38 V44 M21,38 V44" Stroke="#FFF7CA72" StrokeThickness="1.5" />
-          <Ellipse Canvas.Left="8" Canvas.Top="11" Width="20" Height="24" Fill="#44D9383A" Stroke="#FFF7CA72" StrokeThickness="1.4" />
+        <Canvas Width="36" Height="54" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,4,0,0" Opacity="0.24">
+          <Path Data="M18,0 V9 M12,11 H24 M12,32 H24 M18,32 V44 M15,36 V42 M21,36 V42" Stroke="#FFE6C27A" StrokeThickness="1.5" />
+          <Ellipse Canvas.Left="8" Canvas.Top="10" Width="20" Height="23" Fill="#44C84648" Stroke="#FFE6C27A" StrokeThickness="1.3" />
         </Canvas>
       </Grid>
 
-      <!-- Main Content Scrollable Viewport -->
-      <ScrollViewer Padding="18,14,18,14" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+      <!-- Main Content Viewport -->
+      <ScrollViewer Padding="16,12,16,12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollMode="Auto" HorizontalScrollMode="Disabled">
-        <Grid x:Name="FlowRoot" RowSpacing="12">
+        <Grid x:Name="FlowRoot" RowSpacing="10">
           <Grid.RowDefinitions>
-            <RowDefinition Height="*" MinHeight="340" />
+            <RowDefinition Height="*" MinHeight="336" />
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
 
-          <!-- Top 3-Column Power Flow Cockpit -->
-          <Grid Grid.Row="0" ColumnSpacing="4">
+          <!-- Top 3-Column Power Flow Dashboard -->
+          <Grid Grid.Row="0" ColumnSpacing="6">
             <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="1.22*" MinWidth="220" />
-              <ColumnDefinition Width="1.52*" MinWidth="220" />
-              <ColumnDefinition Width="1.52*" MinWidth="260" />
+              <ColumnDefinition Width="1.24*" MinWidth="225" />
+              <ColumnDefinition Width="1.48*" MinWidth="215" />
+              <ColumnDefinition Width="1.54*" MinWidth="265" />
             </Grid.ColumnDefinitions>
 
-            <!-- LEFT COLUMN: Source Hero Card + Visual Battery Cell Card -->
+            <!-- LEFT COLUMN: Charger-Style Steady Hero Meter + Visual Battery Card -->
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="10">
-              <Border x:Name="SourceCard" CornerRadius="14" Background="#FF151D2C" BorderBrush="#FF26344A"
+              <Border x:Name="SourceCard" CornerRadius="12" Background="#FF272E38" BorderBrush="#FF374250"
                       BorderThickness="1" Padding="15,13">
                 <StackPanel Spacing="6">
                   <Grid>
@@ -143,21 +163,27 @@
                       <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                      <Border x:Name="SourceAccentBar" Width="3" Height="13" CornerRadius="2" Background="#FF38BDF8" VerticalAlignment="Center" />
-                      <TextBlock x:Name="SourceTitle" Text="电源来源" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FF94A3B8" TextTrimming="CharacterEllipsis" />
+                      <Border x:Name="SourceAccentBar" Width="3" Height="13" CornerRadius="1.5" Background="#FF83A8C7" VerticalAlignment="Center" />
+                      <TextBlock x:Name="SourceTitle" Text="电源来源" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFA2AEBC" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
-                    <Border x:Name="LoadTierPill" Grid.Column="1" CornerRadius="8" Padding="7,2" Background="#1A2DD4BF" VerticalAlignment="Center">
-                      <TextBlock x:Name="LoadTierText" Text="检测中" FontFamily="Microsoft YaHei UI" FontSize="10.5" FontWeight="SemiBold" Foreground="#FF2DD4BF" />
+                    <Border x:Name="LoadTierPill" Grid.Column="1" CornerRadius="7" Padding="7,2" Background="#2275BFA8" VerticalAlignment="Center">
+                      <TextBlock x:Name="LoadTierText" Text="检测中" FontFamily="Microsoft YaHei UI" FontSize="10.2" FontWeight="SemiBold" Foreground="#FF75BFA8" />
                     </Border>
                   </Grid>
 
-                  <!-- Hero Power Reading -->
-                  <TextBlock x:Name="SourceValue" Text="-- W" FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="31" Foreground="#FFF1F5F9" Margin="0,1,0,0" />
+                  <!-- Charger-Style Calm Numeric Readout -->
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" Margin="0,1,0,0">
+                    <TextBlock x:Name="SourceValue" Text="-- W" FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="32" Foreground="#FFEDF1F5" />
+                    <Border x:Name="MeterModeTag" CornerRadius="6" Padding="6,2" VerticalAlignment="Bottom" Margin="0,0,0,5"
+                            Background="#FF1D232B" BorderBrush="#FF374250" BorderThickness="1">
+                      <TextBlock x:Name="MeterModeTagText" Text="稳态" FontFamily="Microsoft YaHei UI" FontSize="9.8" Foreground="#FF8C99A8" />
+                    </Border>
+                  </StackPanel>
 
-                  <!-- Real-Time Thermal Load Gauge Bar -->
+                  <!-- Clean Matte Thermal Load Scale -->
                   <StackPanel Spacing="4" Margin="0,2,0,0">
-                    <Border x:Name="LoadGaugeTrack" Height="7" CornerRadius="3.5" Background="#FF222E42">
-                      <Border x:Name="LoadGaugeFill" HorizontalAlignment="Left" Width="0" CornerRadius="3.5" Background="#FF38BDF8" />
+                    <Border x:Name="LoadGaugeTrack" Height="6" CornerRadius="3" Background="#FF343E4B">
+                      <Border x:Name="LoadGaugeFill" HorizontalAlignment="Left" Width="0" CornerRadius="3" Background="#FF83A8C7" />
                     </Border>
                     <Grid>
                       <Grid.ColumnDefinitions>
@@ -165,28 +191,28 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="*" />
                       </Grid.ColumnDefinitions>
-                      <TextBlock Grid.Column="0" Text="0W" FontFamily="Segoe UI Variable Text" FontSize="9.5" Foreground="#FF64748B" HorizontalAlignment="Left" />
-                      <TextBlock x:Name="LoadScaleMidText" Grid.Column="1" Text="50W" FontFamily="Segoe UI Variable Text" FontSize="9.5" Foreground="#FF64748B" HorizontalAlignment="Center" />
-                      <TextBlock x:Name="LoadScaleMaxText" Grid.Column="2" Text="100W" FontFamily="Segoe UI Variable Text" FontSize="9.5" Foreground="#FF64748B" HorizontalAlignment="Right" />
+                      <TextBlock x:Name="ScaleZeroText" Grid.Column="0" Text="0W" FontFamily="Segoe UI Variable Text" FontSize="9.5" Foreground="#FF7A8796" HorizontalAlignment="Left" />
+                      <TextBlock x:Name="LoadScaleMidText" Grid.Column="1" Text="50W" FontFamily="Segoe UI Variable Text" FontSize="9.5" Foreground="#FF7A8796" HorizontalAlignment="Center" />
+                      <TextBlock x:Name="LoadScaleMaxText" Grid.Column="2" Text="100W" FontFamily="Segoe UI Variable Text" FontSize="9.5" Foreground="#FF7A8796" HorizontalAlignment="Right" />
                     </Grid>
                   </StackPanel>
 
-                  <!-- Intuitive Endurance / Charge Time Translation Pill -->
-                  <Border x:Name="EnduranceBox" CornerRadius="9" Background="#FF111825" BorderBrush="#FF222F44" BorderThickness="1" Padding="10,7" Margin="0,2,0,0">
+                  <!-- Intuitive Endurance / Charge Time Callout -->
+                  <Border x:Name="EnduranceBox" CornerRadius="8" Background="#FF1D232B" BorderBrush="#FF313A46" BorderThickness="1" Padding="10,7" Margin="0,2,0,0">
                     <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                      <FontIcon x:Name="EnduranceIcon" Glyph="&#xE823;" FontFamily="Segoe Fluent Icons" FontSize="12.5" Foreground="#FF38BDF8" VerticalAlignment="Center" />
-                      <TextBlock x:Name="EnduranceText" Text="正在估算续航与负载…" FontFamily="Microsoft YaHei UI" FontSize="11.5" FontWeight="SemiBold" Foreground="#FFE2ECF8" TextWrapping="Wrap" />
+                      <FontIcon x:Name="EnduranceIcon" Glyph="&#xE823;" FontFamily="Segoe Fluent Icons" FontSize="12" Foreground="#FF83A8C7" VerticalAlignment="Center" />
+                      <TextBlock x:Name="EnduranceText" Text="正在估算续航与负载…" FontFamily="Microsoft YaHei UI" FontSize="11.2" FontWeight="SemiBold" Foreground="#FFEDF1F5" TextWrapping="Wrap" />
                     </StackPanel>
                   </Border>
 
-                  <TextBlock x:Name="SourceSub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#FF7D90A8" TextWrapping="Wrap" />
+                  <TextBlock x:Name="SourceSub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF8C99A8" TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
 
               <!-- Visual Battery Capsule Card -->
-              <Border x:Name="BatteryMiniCard" CornerRadius="14" Background="#FF151D2C" BorderBrush="#FF26344A"
+              <Border x:Name="BatteryMiniCard" CornerRadius="12" Background="#FF272E38" BorderBrush="#FF374250"
                       BorderThickness="1" Padding="15,11">
-                <StackPanel Spacing="7">
+                <StackPanel Spacing="6">
                   <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="Auto" />
@@ -194,94 +220,93 @@
                       <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- Graphic Battery Cell Visual -->
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                      <Border x:Name="BattShell" Width="46" Height="22" CornerRadius="5" BorderBrush="#FF526680" BorderThickness="1.5" Padding="2" Background="#FF0E1520">
+                      <Border x:Name="BattShell" Width="46" Height="22" CornerRadius="5" BorderBrush="#FF6B7B8E" BorderThickness="1.4" Padding="2" Background="#FF181D24">
                         <Grid>
-                          <Border x:Name="BattFill" HorizontalAlignment="Left" Width="28" CornerRadius="2.5" Background="#FF34D399" />
-                          <FontIcon x:Name="BattBolt" Glyph="&#xE945;" FontFamily="Segoe Fluent Icons" FontSize="11" Foreground="#FFFFFFFF"
+                          <Border x:Name="BattFill" HorizontalAlignment="Left" Width="28" CornerRadius="2.5" Background="#FF7DB59D" />
+                          <FontIcon x:Name="BattBolt" Glyph="&#xE945;" FontFamily="Segoe Fluent Icons" FontSize="10.5" Foreground="#FFFFFFFF"
                                     HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
                         </Grid>
                       </Border>
-                      <Border Width="3" Height="10" CornerRadius="0,2,2,0" Background="#FF526680" VerticalAlignment="Center" Margin="1,0,0,0" />
+                      <Border x:Name="BattNub" Width="3" Height="10" CornerRadius="0,2,2,0" Background="#FF6B7B8E" VerticalAlignment="Center" Margin="1,0,0,0" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                      <TextBlock x:Name="BattPctText" Text="--%" FontFamily="Segoe UI Variable Display" FontSize="18" FontWeight="SemiBold" Foreground="#FFF1F5F9" />
-                      <TextBlock x:Name="BattWhText" Text="-- / -- Wh" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF8B9BB0" Margin="0,-2,0,0" />
+                      <TextBlock x:Name="BattPctText" Text="--%" FontFamily="Segoe UI Variable Display" FontSize="18" FontWeight="SemiBold" Foreground="#FFEDF1F5" />
+                      <TextBlock x:Name="BattWhText" Text="-- / -- Wh" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FFA2AEBC" Margin="0,-2,0,0" />
                     </StackPanel>
 
-                    <TextBlock x:Name="BattRateBadge" Grid.Column="2" Text="--" FontFamily="Segoe UI Variable Text" FontSize="12" FontWeight="SemiBold" Foreground="#FF34D399" VerticalAlignment="Center" />
+                    <TextBlock x:Name="BattRateBadge" Grid.Column="2" Text="--" FontFamily="Segoe UI Variable Text" FontSize="12" FontWeight="SemiBold" Foreground="#FF7DB59D" VerticalAlignment="Center" />
                   </Grid>
-                  <TextBlock x:Name="BattElecText" Text="-- V · -- A · 健康 --%" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF7D90A8" />
+                  <TextBlock x:Name="BattElecText" Text="-- V · -- A · 健康 --%" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF8C99A8" />
                 </StackPanel>
               </Border>
             </StackPanel>
 
-            <!-- CENTER COLUMN: Proportional Dual-Layer Luminous Power Flow Conduit -->
-            <Grid Grid.Column="1" Height="340" VerticalAlignment="Center">
+            <!-- CENTER COLUMN: Matte Morandi Proportional Flow Conduits (No harsh neon) -->
+            <Grid Grid.Column="1" Height="336" VerticalAlignment="Center">
               <Viewbox Stretch="Fill">
                 <Canvas Width="320" Height="340">
-                  <!-- Dormant Base Conduit Tracks -->
-                  <Path Data="M0,170 H320 M84,170 C156,170 132,54 224,54 H320 M84,170 C156,170 132,276 224,276 H320"
-                        Stroke="#FF1E2B3E" StrokeThickness="4" />
+                  <!-- Subtle matte dormant tracks -->
+                  <Path x:Name="TrackDormant" Data="M0,170 H320 M84,170 C156,170 132,54 224,54 H320 M84,170 C156,170 132,276 224,276 H320"
+                        Stroke="#337C8B9E" StrokeThickness="4" />
 
-                  <!-- Outer Luminous Glow Halos (opacity scales with power) -->
-                  <Path x:Name="GlowInput" Data="M0,170 H88" Stroke="#4438BDF8" StrokeThickness="18" Opacity="0" />
-                  <Path x:Name="GlowBatIn" Data="M0,170 H88" Stroke="#4434D399" StrokeThickness="18" Opacity="0" />
-                  <Path x:Name="GlowCharge" Data="M84,170 C156,170 132,54 224,54 H320" Stroke="#4434D399" StrokeThickness="18" Opacity="0" />
-                  <Path x:Name="GlowPackage" Data="M84,170 H320" Stroke="#4438BDF8" StrokeThickness="18" Opacity="0" />
-                  <Path x:Name="GlowRest" Data="M84,170 C156,170 132,276 224,276 H320" Stroke="#44818CF8" StrokeThickness="16" Opacity="0" />
+                  <!-- Soft Matte Feather Halos -->
+                  <Path x:Name="GlowInput" Data="M0,170 H88" Stroke="#2E83A8C7" StrokeThickness="15" Opacity="0" />
+                  <Path x:Name="GlowBatIn" Data="M0,170 H88" Stroke="#2E7DB59D" StrokeThickness="15" Opacity="0" />
+                  <Path x:Name="GlowCharge" Data="M84,170 C156,170 132,54 224,54 H320" Stroke="#2E7DB59D" StrokeThickness="15" Opacity="0" />
+                  <Path x:Name="GlowPackage" Data="M84,170 H320" Stroke="#2E83A8C7" StrokeThickness="15" Opacity="0" />
+                  <Path x:Name="GlowRest" Data="M84,170 C156,170 132,276 224,276 H320" Stroke="#2EA29EC4" StrokeThickness="14" Opacity="0" />
 
                   <!-- Medium Core Conduits -->
-                  <Path x:Name="MidInput" Data="M0,170 H88" Stroke="#FF38BDF8" StrokeThickness="5" Opacity="0.85" />
-                  <Path x:Name="MidBatIn" Data="M0,170 H88" Stroke="#FF34D399" StrokeThickness="5" Opacity="0" />
-                  <Path x:Name="MidCharge" Data="M84,170 C156,170 132,54 224,54 H320" Stroke="#FF34D399" StrokeThickness="4.5" Opacity="0" />
-                  <Path x:Name="MidPackage" Data="M84,170 H320" Stroke="#FF38BDF8" StrokeThickness="5" Opacity="0" />
-                  <Path x:Name="MidRest" Data="M84,170 C156,170 132,276 224,276 H320" Stroke="#FF818CF8" StrokeThickness="4.5" Opacity="0" />
+                  <Path x:Name="MidInput" Data="M0,170 H88" Stroke="#FF7EA4C4" StrokeThickness="4.5" Opacity="0.85" />
+                  <Path x:Name="MidBatIn" Data="M0,170 H88" Stroke="#FF7DB59D" StrokeThickness="4.5" Opacity="0" />
+                  <Path x:Name="MidCharge" Data="M84,170 C156,170 132,54 224,54 H320" Stroke="#FF7DB59D" StrokeThickness="4.5" Opacity="0" />
+                  <Path x:Name="MidPackage" Data="M84,170 H320" Stroke="#FF7EA4C4" StrokeThickness="4.5" Opacity="0" />
+                  <Path x:Name="MidRest" Data="M84,170 C156,170 132,276 224,276 H320" Stroke="#FF9D9BC2" StrokeThickness="4.2" Opacity="0" />
 
-                  <!-- High-Load Heavy Core Conduits (swells visibly as watts climb!) -->
-                  <Path x:Name="HeavyInput" Data="M0,170 H88" Stroke="#FF56C9FF" StrokeThickness="10.5" Opacity="0" />
-                  <Path x:Name="HeavyBatIn" Data="M0,170 H88" Stroke="#FF4ADE80" StrokeThickness="10.5" Opacity="0" />
-                  <Path x:Name="HeavyCharge" Data="M84,170 C156,170 132,54 224,54 H320" Stroke="#FF4ADE80" StrokeThickness="10" Opacity="0" />
-                  <Path x:Name="HeavyPackage" Data="M84,170 H320" Stroke="#FF67D4FF" StrokeThickness="10" Opacity="0" />
-                  <Path x:Name="HeavyRest" Data="M84,170 C156,170 132,276 224,276 H320" Stroke="#FFA5B4FC" StrokeThickness="9.5" Opacity="0" />
+                  <!-- High-Load Heavy Conduits -->
+                  <Path x:Name="HeavyInput" Data="M0,170 H88" Stroke="#FF8EB6D6" StrokeThickness="9.5" Opacity="0" />
+                  <Path x:Name="HeavyBatIn" Data="M0,170 H88" Stroke="#FF8BC4AC" StrokeThickness="9.5" Opacity="0" />
+                  <Path x:Name="HeavyCharge" Data="M84,170 C156,170 132,54 224,54 H320" Stroke="#FF8BC4AC" StrokeThickness="9.5" Opacity="0" />
+                  <Path x:Name="HeavyPackage" Data="M84,170 H320" Stroke="#FF8EB6D6" StrokeThickness="9.5" Opacity="0" />
+                  <Path x:Name="HeavyRest" Data="M84,170 C156,170 132,276 224,276 H320" Stroke="#FFB1AED4" StrokeThickness="9" Opacity="0" />
 
                   <!-- Central Power Bus Junction Node -->
-                  <Ellipse x:Name="BusHalo" Canvas.Left="68" Canvas.Top="154" Width="32" Height="32" Fill="#2238BDF8" />
-                  <Ellipse x:Name="BusCore" Canvas.Left="75" Canvas.Top="161" Width="18" Height="18" Fill="#FFE6F6FF" Stroke="#FF38BDF8" StrokeThickness="3.5" />
+                  <Ellipse x:Name="BusHalo" Canvas.Left="70" Canvas.Top="156" Width="28" Height="28" Fill="#2683A8C7" />
+                  <Ellipse x:Name="BusCore" Canvas.Left="76" Canvas.Top="162" Width="16" Height="16" Fill="#FFF2F6FA" Stroke="#FF7EA4C4" StrokeThickness="3" />
 
-                  <!-- Multi-Branch Real-Time Flowing Energy Pulses -->
+                  <!-- Subtle Gliding Current Beads -->
                   <Canvas x:Name="Particles" Visibility="Collapsed" IsHitTestVisible="False">
-                    <Ellipse x:Name="PIn0" Width="6" Height="6" Fill="#FFF0FAFF" />
-                    <Ellipse x:Name="PIn1" Width="5" Height="5" Fill="#FFC8EEFF" />
-                    <Ellipse x:Name="PBat0" Width="6" Height="6" Fill="#FFE8FFF6" />
-                    <Ellipse x:Name="PBat1" Width="5.5" Height="5.5" Fill="#FFB5F7DF" />
-                    <Ellipse x:Name="PBat2" Width="4.5" Height="4.5" Fill="#FF86EFCE" />
-                    <Ellipse x:Name="PPkg0" Width="6" Height="6" Fill="#FFEAF8FF" />
-                    <Ellipse x:Name="PPkg1" Width="5.5" Height="5.5" Fill="#FFB8E8FF" />
-                    <Ellipse x:Name="PPkg2" Width="4.5" Height="4.5" Fill="#FF7DD3FC" />
-                    <Ellipse x:Name="PRest0" Width="5.5" Height="5.5" Fill="#FFEEF0FF" />
-                    <Ellipse x:Name="PRest1" Width="5" Height="5" Fill="#FFC7D2FE" />
+                    <Ellipse x:Name="PIn0" Width="5.5" Height="5.5" Fill="#EEFFFFFF" />
+                    <Ellipse x:Name="PIn1" Width="4.5" Height="4.5" Fill="#CCE4F0FA" />
+                    <Ellipse x:Name="PBat0" Width="5.5" Height="5.5" Fill="#EEFFFFFF" />
+                    <Ellipse x:Name="PBat1" Width="5" Height="5" Fill="#CCD9F2E8" />
+                    <Ellipse x:Name="PBat2" Width="4.2" Height="4.2" Fill="#BBBAE5D3" />
+                    <Ellipse x:Name="PPkg0" Width="5.5" Height="5.5" Fill="#EEFFFFFF" />
+                    <Ellipse x:Name="PPkg1" Width="5" Height="5" Fill="#CCDCEAF7" />
+                    <Ellipse x:Name="PPkg2" Width="4.2" Height="4.2" Fill="#BBBBD6EE" />
+                    <Ellipse x:Name="PRest0" Width="5" Height="5" Fill="#EEFFFFFF" />
+                    <Ellipse x:Name="PRest1" Width="4.5" Height="4.5" Fill="#CCE2E0F5" />
                   </Canvas>
                 </Canvas>
               </Viewbox>
 
-              <!-- Floating System Bus Readout (cleanly positioned in upper-left open area) -->
+              <!-- Clean Solid Matte Bus Pill -->
               <Border x:Name="BusCard" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="6,8,0,0"
-                      CornerRadius="11" Background="#CC111825" BorderBrush="#FF26344A" BorderThickness="1" Padding="11,7">
+                      CornerRadius="10" Background="#FF1D232B" BorderBrush="#FF374250" BorderThickness="1" Padding="11,7">
                 <StackPanel Spacing="1">
-                  <TextBlock x:Name="BusTitle" Text="整机实时负载" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#FF8B9BB0" />
-                  <TextBlock x:Name="BusValue" Text="-- W" FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="22" Foreground="#FFF1F5F9" />
-                  <TextBlock x:Name="BusSub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10" Foreground="#FF6F849E" />
+                  <TextBlock x:Name="BusTitle" Text="整机实时负载" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#FFA2AEBC" />
+                  <TextBlock x:Name="BusValue" Text="-- W" FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="22" Foreground="#FFEDF1F5" />
+                  <TextBlock x:Name="BusSub" Text="" FontFamily="Microsoft YaHei UI" FontSize="9.8" Foreground="#FF7A8796" />
                 </StackPanel>
               </Border>
             </Grid>
 
-            <!-- RIGHT COLUMN: 3 Precision Destination Cards -->
+            <!-- RIGHT COLUMN: 3 Matte Destination Cards -->
             <StackPanel Grid.Column="2" Spacing="9" VerticalAlignment="Center">
-              <!-- Dest 1: Battery Charge / Status -->
-              <Border x:Name="Dest1Card" CornerRadius="14" Background="#FF151D2C" BorderBrush="#FF26344A"
+              <!-- Dest 1: Battery -->
+              <Border x:Name="Dest1Card" CornerRadius="12" Background="#FF272E38" BorderBrush="#FF374250"
                       BorderThickness="1" Padding="14,10">
                 <StackPanel Spacing="4">
                   <Grid>
@@ -290,23 +315,23 @@
                       <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                      <Border x:Name="Dest1Accent" Width="3" Height="13" CornerRadius="2" Background="#FF34D399" />
-                      <TextBlock x:Name="Dest1Title" Text="电池充电（实测）" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FF94A3B8" />
+                      <Border x:Name="Dest1Accent" Width="3" Height="13" CornerRadius="1.5" Background="#FF7DB59D" />
+                      <TextBlock x:Name="Dest1Title" Text="电池充电（实测）" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFA2AEBC" />
                     </StackPanel>
-                    <Border x:Name="Dest1SharePill" Grid.Column="1" CornerRadius="7" Padding="6,1.5" Background="#1A34D399">
-                      <TextBlock x:Name="Dest1Share" Text="0%" FontFamily="Segoe UI Variable Text" FontSize="10.5" FontWeight="SemiBold" Foreground="#FF34D399" />
+                    <Border x:Name="Dest1SharePill" Grid.Column="1" CornerRadius="6" Padding="6,1.5" Background="#227DB59D">
+                      <TextBlock x:Name="Dest1Share" Text="0%" FontFamily="Segoe UI Variable Text" FontSize="10.2" FontWeight="SemiBold" Foreground="#FF7DB59D" />
                     </Border>
                   </Grid>
-                  <TextBlock x:Name="Dest1Value" Text="-- W" FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="24" Foreground="#FF6EE7B7" />
-                  <Border x:Name="Meter1Track" Height="5" CornerRadius="2.5" Background="#FF222E42">
-                    <Border x:Name="Meter1" HorizontalAlignment="Left" Width="0" Background="#FF34D399" CornerRadius="2.5" />
+                  <TextBlock x:Name="Dest1Value" Text="-- W" FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="23" Foreground="#FF7DB59D" />
+                  <Border x:Name="Meter1Track" Height="5" CornerRadius="2.5" Background="#FF343E4B">
+                    <Border x:Name="Meter1" HorizontalAlignment="Left" Width="0" Background="#FF7DB59D" CornerRadius="2.5" />
                   </Border>
-                  <TextBlock x:Name="Dest1Sub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF7D90A8" TextWrapping="Wrap" />
+                  <TextBlock x:Name="Dest1Sub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.2" Foreground="#FF8C99A8" TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
 
-              <!-- Dest 2: Processor Package (CPU / iGPU / NPU Stacked Visual) -->
-              <Border x:Name="Dest2Card" CornerRadius="14" Background="#FF151D2C" BorderBrush="#FF26344A"
+              <!-- Dest 2: Processor Package (CPU / iGPU / NPU / SoC) -->
+              <Border x:Name="Dest2Card" CornerRadius="12" Background="#FF272E38" BorderBrush="#FF374250"
                       BorderThickness="1" Padding="14,10">
                 <StackPanel Spacing="4">
                   <Grid>
@@ -315,28 +340,29 @@
                       <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                      <Border x:Name="Dest2Accent" Width="3" Height="13" CornerRadius="2" Background="#FF38BDF8" />
-                      <TextBlock x:Name="Dest2Title" Text="处理器封装（实测）" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FF94A3B8" />
+                      <Border x:Name="Dest2Accent" Width="3" Height="13" CornerRadius="1.5" Background="#FF83A8C7" />
+                      <TextBlock x:Name="Dest2Title" Text="处理器封装（实测）" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFA2AEBC" />
                     </StackPanel>
-                    <Border x:Name="Dest2SharePill" Grid.Column="1" CornerRadius="7" Padding="6,1.5" Background="#1A38BDF8">
-                      <TextBlock x:Name="Dest2Share" Text="0%" FontFamily="Segoe UI Variable Text" FontSize="10.5" FontWeight="SemiBold" Foreground="#FF38BDF8" />
+                    <Border x:Name="Dest2SharePill" Grid.Column="1" CornerRadius="6" Padding="6,1.5" Background="#2283A8C7">
+                      <TextBlock x:Name="Dest2Share" Text="0%" FontFamily="Segoe UI Variable Text" FontSize="10.2" FontWeight="SemiBold" Foreground="#FF83A8C7" />
                     </Border>
                   </Grid>
-                  <TextBlock x:Name="Dest2Value" Text="-- W" FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="24" Foreground="#FF7DD3FC" />
-                  <!-- 3-Segment Stacked Chip Bar: CPU / iGPU / NPU -->
-                  <Border x:Name="Meter2Track" Height="5" CornerRadius="2.5" Background="#FF222E42">
+                  <TextBlock x:Name="Dest2Value" Text="-- W" FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="23" Foreground="#FF83A8C7" />
+                  <!-- 4-Segment Stacked Bar: CPU / iGPU / NPU / SoC -->
+                  <Border x:Name="Meter2Track" Height="5" CornerRadius="2.5" Background="#FF343E4B">
                     <StackPanel Orientation="Horizontal" Spacing="1.5">
-                      <Border x:Name="SegCpu" Width="0" Background="#FF38BDF8" CornerRadius="2.5" />
-                      <Border x:Name="SegIgpu" Width="0" Background="#FF2DD4BF" CornerRadius="2.5" />
-                      <Border x:Name="SegNpu" Width="0" Background="#FFC084FC" CornerRadius="2.5" />
+                      <Border x:Name="SegCpu" Width="0" Background="#FF7EA4C4" CornerRadius="2.5" />
+                      <Border x:Name="SegIgpu" Width="0" Background="#FF75BFA8" CornerRadius="2.5" />
+                      <Border x:Name="SegNpu" Width="0" Background="#FFB59EC7" CornerRadius="2.5" />
+                      <Border x:Name="SegSoc" Width="0" Background="#FF8F9AA8" CornerRadius="2.5" />
                     </StackPanel>
                   </Border>
-                  <TextBlock x:Name="Dest2Sub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF7D90A8" TextWrapping="Wrap" />
+                  <TextBlock x:Name="Dest2Sub" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.2" Foreground="#FF8C99A8" TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
 
-              <!-- Dest 3: Other Hardware (Display / Platform / dGPU Stacked Visual) -->
-              <Border x:Name="Dest3Card" CornerRadius="14" Background="#FF151D2C" BorderBrush="#FF26344A"
+              <!-- Dest 3: Rest of Hardware -->
+              <Border x:Name="Dest3Card" CornerRadius="12" Background="#FF272E38" BorderBrush="#FF374250"
                       BorderThickness="1" Padding="14,10">
                 <StackPanel Spacing="4">
                   <Grid>
@@ -345,47 +371,46 @@
                       <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                      <Border x:Name="Dest3Accent" Width="3" Height="13" CornerRadius="2" Background="#FF818CF8" />
-                      <TextBlock x:Name="Dest3Title" Text="其余硬件（估算）" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FF94A3B8" />
+                      <Border x:Name="Dest3Accent" Width="3" Height="13" CornerRadius="1.5" Background="#FFA29EC4" />
+                      <TextBlock x:Name="Dest3Title" Text="其余硬件（估算）" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFA2AEBC" />
                     </StackPanel>
-                    <Border x:Name="Dest3SharePill" Grid.Column="1" CornerRadius="7" Padding="6,1.5" Background="#1A818CF8">
-                      <TextBlock x:Name="Dest3Share" Text="0%" FontFamily="Segoe UI Variable Text" FontSize="10.5" FontWeight="SemiBold" Foreground="#FFA5B4FC" />
+                    <Border x:Name="Dest3SharePill" Grid.Column="1" CornerRadius="6" Padding="6,1.5" Background="#22A29EC4">
+                      <TextBlock x:Name="Dest3Share" Text="0%" FontFamily="Segoe UI Variable Text" FontSize="10.2" FontWeight="SemiBold" Foreground="#FFA29EC4" />
                     </Border>
                   </Grid>
-                  <TextBlock x:Name="Dest3Value" Text="-- W" FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="24" Foreground="#FFE2E8F0" />
-                  <!-- 3-Segment Stacked Rest Bar: Display / Platform / dGPU -->
-                  <Border x:Name="Meter3Track" Height="5" CornerRadius="2.5" Background="#FF222E42">
+                  <TextBlock x:Name="Dest3Value" Text="-- W" FontFamily="Segoe UI Variable Display" FontWeight="SemiBold" FontSize="23" Foreground="#FFEDF1F5" />
+                  <Border x:Name="Meter3Track" Height="5" CornerRadius="2.5" Background="#FF343E4B">
                     <StackPanel Orientation="Horizontal" Spacing="1.5">
-                      <Border x:Name="SegDisp" Width="0" Background="#FFF59E0B" CornerRadius="2.5" />
-                      <Border x:Name="SegPlat" Width="0" Background="#FF818CF8" CornerRadius="2.5" />
-                      <Border x:Name="SegDgpu" Width="0" Background="#FFE879F9" CornerRadius="2.5" />
+                      <Border x:Name="SegDisp" Width="0" Background="#FFD5A169" CornerRadius="2.5" />
+                      <Border x:Name="SegPlat" Width="0" Background="#FFA29EC4" CornerRadius="2.5" />
+                      <Border x:Name="SegDgpu" Width="0" Background="#FFCC8CA8" CornerRadius="2.5" />
                     </StackPanel>
                   </Border>
                   <Grid Margin="0,3,0,0" ColumnSpacing="6">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <Border Width="6" Height="6" CornerRadius="3" Background="#FFF59E0B" VerticalAlignment="Center" />
-                    <TextBlock x:Name="RowDisplayLabel" Grid.Column="1" Text="显示面板" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF94A3B8" />
-                    <TextBlock x:Name="RowDisplay" Grid.Column="2" Text="--" FontFamily="Segoe UI Variable Text" FontSize="10.8" FontWeight="SemiBold" Foreground="#FFE2E8F0" />
+                    <Border Width="6" Height="6" CornerRadius="3" Background="#FFD5A169" VerticalAlignment="Center" />
+                    <TextBlock x:Name="RowDisplayLabel" Grid.Column="1" Text="显示面板" FontFamily="Microsoft YaHei UI" FontSize="10.3" Foreground="#FFA2AEBC" />
+                    <TextBlock x:Name="RowDisplay" Grid.Column="2" Text="--" FontFamily="Segoe UI Variable Text" FontSize="10.6" FontWeight="SemiBold" Foreground="#FFEDF1F5" />
                   </Grid>
                   <Grid ColumnSpacing="6">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <Border Width="6" Height="6" CornerRadius="3" Background="#FF818CF8" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="内存 / SSD / 网络 / 风扇" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF94A3B8" />
-                    <TextBlock x:Name="RowPlatform" Grid.Column="2" Text="--" FontFamily="Segoe UI Variable Text" FontSize="10.8" FontWeight="SemiBold" Foreground="#FFE2E8F0" />
+                    <Border Width="6" Height="6" CornerRadius="3" Background="#FFA29EC4" VerticalAlignment="Center" />
+                    <TextBlock x:Name="RowPlatformLabel" Grid.Column="1" Text="内存 / SSD / 风扇 / VRM" FontFamily="Microsoft YaHei UI" FontSize="10.3" Foreground="#FFA2AEBC" />
+                    <TextBlock x:Name="RowPlatform" Grid.Column="2" Text="--" FontFamily="Segoe UI Variable Text" FontSize="10.6" FontWeight="SemiBold" Foreground="#FFEDF1F5" />
                   </Grid>
                   <Grid ColumnSpacing="6">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <Border Width="6" Height="6" CornerRadius="3" Background="#FFE879F9" VerticalAlignment="Center" />
-                    <TextBlock x:Name="RowDgpuLabel" Grid.Column="1" Text="NVIDIA 独显" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF94A3B8" />
-                    <TextBlock x:Name="RowDgpu" Grid.Column="2" Text="--" FontFamily="Segoe UI Variable Text" FontSize="10.8" FontWeight="SemiBold" Foreground="#FFE2E8F0" />
+                    <Border Width="6" Height="6" CornerRadius="3" Background="#FFCC8CA8" VerticalAlignment="Center" />
+                    <TextBlock x:Name="RowDgpuLabel" Grid.Column="1" Text="NVIDIA 独显" FontFamily="Microsoft YaHei UI" FontSize="10.3" Foreground="#FFA2AEBC" />
+                    <TextBlock x:Name="RowDgpu" Grid.Column="2" Text="--" FontFamily="Segoe UI Variable Text" FontSize="10.6" FontWeight="SemiBold" Foreground="#FFEDF1F5" />
                   </Grid>
                 </StackPanel>
               </Border>
             </StackPanel>
           </Grid>
 
-          <!-- BOTTOM SECTION: Live 32-Second Real-Time Power Spectrum Waveform -->
-          <Border x:Name="WaveCard" Grid.Row="1" CornerRadius="14" Background="#FF111825" BorderBrush="#FF212D40"
+          <!-- BOTTOM SECTION: Clean Matte 32-Second Power Trend Waveform -->
+          <Border x:Name="WaveCard" Grid.Row="1" CornerRadius="12" Background="#FF1D232B" BorderBrush="#FF313A46"
                   BorderThickness="1" Padding="15,10,15,10">
             <StackPanel Spacing="7">
               <Grid>
@@ -394,29 +419,28 @@
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                  <FontIcon Glyph="&#xE9D9;" FontFamily="Segoe Fluent Icons" FontSize="12.5" Foreground="#FF38BDF8" VerticalAlignment="Center" />
-                  <TextBlock Text="实时功率脉动波形" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFDCE8F5" VerticalAlignment="Center" />
+                  <FontIcon x:Name="WaveIcon" Glyph="&#xE9D9;" FontFamily="Segoe Fluent Icons" FontSize="12" Foreground="#FF83A8C7" VerticalAlignment="Center" />
+                  <TextBlock x:Name="WaveTitleText" Text="近期功率趋势" FontFamily="Microsoft YaHei UI" FontSize="11.8" FontWeight="SemiBold" Foreground="#FFEDF1F5" VerticalAlignment="Center" />
                   <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="6,0,0,0">
-                    <Border Width="8" Height="4" CornerRadius="2" Background="#FF38BDF8" VerticalAlignment="Center" />
-                    <TextBlock Text="整机总负载" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF8B9BB0" />
+                    <Border Width="8" Height="4" CornerRadius="2" Background="#FF83A8C7" VerticalAlignment="Center" />
+                    <TextBlock x:Name="WaveLegend1" Text="整机总负载" FontFamily="Microsoft YaHei UI" FontSize="10.2" Foreground="#FFA2AEBC" />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                    <Border Width="8" Height="4" CornerRadius="2" Background="#FF7DD3FC" VerticalAlignment="Center" />
-                    <TextBlock Text="处理器封装占比" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF8B9BB0" />
+                    <Border Width="8" Height="4" CornerRadius="2" Background="#FFB8D4EB" VerticalAlignment="Center" />
+                    <TextBlock x:Name="WaveLegend2" Text="处理器封装占比" FontFamily="Microsoft YaHei UI" FontSize="10.2" Foreground="#FFA2AEBC" />
                   </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-                  <TextBlock x:Name="WaveStatsText" Text="峰值 -- W  ·  均值 -- W" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#FF94A3B8" />
-                  <TextBlock x:Name="WaveScaleText" Text="量程 60 W" FontFamily="Segoe UI Variable Text" FontSize="10.5" Foreground="#FF64748B" />
+                  <TextBlock x:Name="WaveStatsText" Text="峰值 -- W  ·  均值 -- W" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#FFA2AEBC" />
+                  <TextBlock x:Name="WaveScaleText" Text="量程 60 W" FontFamily="Segoe UI Variable Text" FontSize="10.2" Foreground="#FF7A8796" />
                 </StackPanel>
               </Grid>
 
-              <!-- 32-Column Precision Dual-Layer Live Power Spectrum -->
-              <Grid Height="58">
-                <Border BorderBrush="#18FFFFFF" BorderThickness="0,1,0,0" VerticalAlignment="Top" />
-                <Border BorderBrush="#14FFFFFF" BorderThickness="0,1,0,0" VerticalAlignment="Center" />
-                <Border BorderBrush="#22FFFFFF" BorderThickness="0,0,0,1" VerticalAlignment="Bottom" />
-                <Grid ColumnSpacing="3" VerticalAlignment="Bottom" Height="56">
+              <Grid Height="54">
+                <Border x:Name="WaveGridTop" BorderBrush="#1A8899AA" BorderThickness="0,1,0,0" VerticalAlignment="Top" />
+                <Border x:Name="WaveGridMid" BorderBrush="#148899AA" BorderThickness="0,1,0,0" VerticalAlignment="Center" />
+                <Border x:Name="WaveGridBot" BorderBrush="#268899AA" BorderThickness="0,0,0,1" VerticalAlignment="Bottom" />
+                <Grid ColumnSpacing="3" VerticalAlignment="Bottom" Height="52">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
@@ -427,38 +451,38 @@
                     <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
                   </Grid.ColumnDefinitions>
-                  <Grid Grid.Column="0"><Border x:Name="BarTot0" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg0" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="1"><Border x:Name="BarTot1" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg1" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="2"><Border x:Name="BarTot2" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg2" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="3"><Border x:Name="BarTot3" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg3" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="4"><Border x:Name="BarTot4" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg4" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="5"><Border x:Name="BarTot5" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg5" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="6"><Border x:Name="BarTot6" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg6" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="7"><Border x:Name="BarTot7" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg7" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="8"><Border x:Name="BarTot8" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg8" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="9"><Border x:Name="BarTot9" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg9" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="10"><Border x:Name="BarTot10" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg10" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="11"><Border x:Name="BarTot11" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg11" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="12"><Border x:Name="BarTot12" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg12" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="13"><Border x:Name="BarTot13" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg13" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="14"><Border x:Name="BarTot14" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg14" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="15"><Border x:Name="BarTot15" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg15" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="16"><Border x:Name="BarTot16" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg16" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="17"><Border x:Name="BarTot17" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg17" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="18"><Border x:Name="BarTot18" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg18" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="19"><Border x:Name="BarTot19" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg19" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="20"><Border x:Name="BarTot20" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg20" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="21"><Border x:Name="BarTot21" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg21" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="22"><Border x:Name="BarTot22" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg22" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="23"><Border x:Name="BarTot23" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg23" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="24"><Border x:Name="BarTot24" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg24" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="25"><Border x:Name="BarTot25" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg25" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="26"><Border x:Name="BarTot26" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg26" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="27"><Border x:Name="BarTot27" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg27" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="28"><Border x:Name="BarTot28" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg28" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="29"><Border x:Name="BarTot29" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg29" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="30"><Border x:Name="BarTot30" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg30" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
-                  <Grid Grid.Column="31"><Border x:Name="BarTot31" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4438BDF8"/><Border x:Name="BarPkg31" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC38BDF8"/></Grid>
+                  <Grid Grid.Column="0"><Border x:Name="BarTot0" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg0" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="1"><Border x:Name="BarTot1" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg1" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="2"><Border x:Name="BarTot2" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg2" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="3"><Border x:Name="BarTot3" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg3" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="4"><Border x:Name="BarTot4" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg4" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="5"><Border x:Name="BarTot5" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg5" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="6"><Border x:Name="BarTot6" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg6" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="7"><Border x:Name="BarTot7" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg7" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="8"><Border x:Name="BarTot8" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg8" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="9"><Border x:Name="BarTot9" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg9" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="10"><Border x:Name="BarTot10" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg10" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="11"><Border x:Name="BarTot11" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg11" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="12"><Border x:Name="BarTot12" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg12" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="13"><Border x:Name="BarTot13" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg13" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="14"><Border x:Name="BarTot14" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg14" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="15"><Border x:Name="BarTot15" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg15" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="16"><Border x:Name="BarTot16" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg16" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="17"><Border x:Name="BarTot17" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg17" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="18"><Border x:Name="BarTot18" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg18" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="19"><Border x:Name="BarTot19" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg19" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="20"><Border x:Name="BarTot20" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg20" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="21"><Border x:Name="BarTot21" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg21" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="22"><Border x:Name="BarTot22" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg22" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="23"><Border x:Name="BarTot23" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg23" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="24"><Border x:Name="BarTot24" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg24" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="25"><Border x:Name="BarTot25" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg25" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="26"><Border x:Name="BarTot26" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg26" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="27"><Border x:Name="BarTot27" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg27" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="28"><Border x:Name="BarTot28" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg28" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="29"><Border x:Name="BarTot29" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg29" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="30"><Border x:Name="BarTot30" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg30" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
+                  <Grid Grid.Column="31"><Border x:Name="BarTot31" Height="2" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#4483A8C7"/><Border x:Name="BarPkg31" Height="0" VerticalAlignment="Bottom" CornerRadius="2,2,0,0" Background="#CC83A8C7"/></Grid>
                 </Grid>
               </Grid>
             </StackPanel>
@@ -468,30 +492,28 @@
     </Grid>
   </Border>
 
-  <!-- Compact Minimalist Telemetry Footer -->
-  <Grid Grid.Row="2" Margin="24,0,24,6">
-    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-      <Border x:Name="FooterDot" Width="6" Height="6" CornerRadius="3" Background="#FF38BDF8" VerticalAlignment="Center" />
-      <TextBlock x:Name="FooterLiveText" Text="正在连接传感器…" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#FF8B9BB0" VerticalAlignment="Center" />
-      <TextBlock Text="·" Foreground="#FF475569" VerticalAlignment="Center" />
-      <TextBlock Text="≈ 估算值" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#FF64748B" VerticalAlignment="Center" />
-      <TextBlock Text="·" Foreground="#FF475569" VerticalAlignment="Center" />
-      <TextBlock Text="点击右下角托盘图标可弹出紧凑信息浮窗" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#FF64748B" VerticalAlignment="Center" />
+  <!-- Minimalist macOS-style Status Bar Footer -->
+  <Grid Grid.Row="2" Margin="22,0,22,4">
+    <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+      <Border x:Name="FooterDot" Width="6" Height="6" CornerRadius="3" Background="#FF83A8C7" VerticalAlignment="Center" />
+      <TextBlock x:Name="FooterLiveText" Text="正在连接传感器…" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#FFA2AEBC" VerticalAlignment="Center" />
+      <TextBlock Text="·" Foreground="#FF647282" VerticalAlignment="Center" />
+      <TextBlock x:Name="FooterHintText" Text="左键托盘弹出浮窗 · 右键菜单可切迷你胶囊/悬浮球" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF7A8796" VerticalAlignment="Center" />
     </StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Right" VerticalAlignment="Center">
-      <TextBlock x:Name="FooterHealthText" Text="" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#FF8B9BB0" VerticalAlignment="Center" />
-      <TextBlock x:Name="FooterUpdatedText" Text="" FontFamily="Segoe UI Variable Text" FontSize="11" Foreground="#FF64748B" VerticalAlignment="Center" />
+      <TextBlock x:Name="FooterHealthText" Text="" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#FFA2AEBC" VerticalAlignment="Center" />
+      <TextBlock x:Name="FooterUpdatedText" Text="" FontFamily="Segoe UI Variable Text" FontSize="10.5" Foreground="#FF7A8796" VerticalAlignment="Center" />
     </StackPanel>
   </Grid>
 
-  <!-- Slide-Over Settings Drawer Modal -->
+  <!-- macOS System Settings Style Slide-Over Drawer (Matte, No Liquid Glass) -->
   <Grid x:Name="Settings" Grid.Row="0" Grid.RowSpan="3" Visibility="Collapsed">
     <Button x:Name="SettingsBackdrop" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-            Background="#9904070D" BorderThickness="0" CornerRadius="0" />
-    <Border x:Name="SettingsDrawer" Width="388" HorizontalAlignment="Right" VerticalAlignment="Stretch"
-            Margin="0,44,14,14" CornerRadius="16" Background="#FF111824" BorderBrush="#FF2B3A52"
+            Background="#80080B10" BorderThickness="0" CornerRadius="0" />
+    <Border x:Name="SettingsDrawer" Width="402" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+            Margin="0,44,14,14" CornerRadius="14" Background="#FF1E242C" BorderBrush="#FF384352"
             BorderThickness="1" Padding="20,16">
-      <Grid RowSpacing="14">
+      <Grid RowSpacing="13">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
@@ -501,134 +523,150 @@
         <!-- Drawer Header -->
         <Grid Grid.Row="0">
           <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="外观与节能设置" FontFamily="Microsoft YaHei UI" FontSize="18" FontWeight="SemiBold" Foreground="#FFF1F5F9" />
-            <TextBlock Text="Power Lens v4.0 · 本地配置即时生效" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#FF7D90A8" Margin="0,2,0,0" />
+            <TextBlock x:Name="DrawerTitle" Text="偏好设置" FontFamily="Microsoft YaHei UI" FontSize="17.5" FontWeight="SemiBold" Foreground="#FFEDF1F5" />
+            <TextBlock x:Name="DrawerSub" Text="Power Lens v4.1 · 莫兰迪风格与稳态功率显示" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#FF8C99A8" Margin="0,2,0,0" />
           </StackPanel>
-          <Button x:Name="CloseSettings" Width="32" Height="32" Padding="0" CornerRadius="8" HorizontalAlignment="Right" VerticalAlignment="Center"
-                  Background="#14FFFFFF" BorderBrush="#24FFFFFF" BorderThickness="1" ToolTipService.ToolTip="返回监控">
-            <FontIcon Glyph="&#xE711;" FontFamily="Segoe Fluent Icons" FontSize="12" Foreground="#FFE2E8F0" />
+          <Button x:Name="CloseSettings" Width="30" Height="30" Padding="0" CornerRadius="8" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  Background="#FF2E3642" BorderBrush="#FF424E5E" BorderThickness="1" ToolTipService.ToolTip="关闭">
+            <FontIcon x:Name="CloseSettingsIcon" Glyph="&#xE711;" FontFamily="Segoe Fluent Icons" FontSize="11.5" Foreground="#FFEDF1F5" />
           </Button>
         </Grid>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-          <StackPanel Spacing="16" Padding="0,0,4,0">
-            <!-- Theme & Festive Skins -->
+          <StackPanel Spacing="15" Padding="0,0,4,0">
+            <!-- Morandi Themes (6 curated palettes: Dark & Light) -->
             <StackPanel Spacing="8">
-              <TextBlock Text="日常主题" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FF94A3B8" />
+              <TextBlock x:Name="SecMorandi" Text="莫兰迪主题" FontFamily="Microsoft YaHei UI" FontSize="11.8" FontWeight="SemiBold" Foreground="#FFA2AEBC" />
               <Grid ColumnSpacing="8" RowSpacing="8">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <Button x:Name="ThemeObsidian" Grid.Row="0" Grid.Column="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                        CornerRadius="10" Padding="11,9" Background="#FF151D2C" BorderBrush="#FF38BDF8" BorderThickness="1.5">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Button x:Name="ThemeMist" Grid.Row="0" Grid.Column="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        CornerRadius="9" Padding="10,8" Background="#FF272E38" BorderBrush="#FF83A8C7" BorderThickness="1.5">
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Border Width="14" Height="14" CornerRadius="7" Background="#FF0B0F17" BorderBrush="#FF38BDF8" BorderThickness="2" />
-                    <TextBlock Text="曜石暗影" FontFamily="Microsoft YaHei UI" FontSize="12.5" Foreground="#FFF1F5F9" />
+                    <Border Width="14" Height="14" CornerRadius="7" Background="#FF20262E" BorderBrush="#FF83A8C7" BorderThickness="2" />
+                    <TextBlock Text="雾霾灰蓝" FontFamily="Microsoft YaHei UI" FontSize="12" Foreground="#FFEDF1F5" />
                   </StackPanel>
                 </Button>
-                <Button x:Name="ThemeMidnight" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                        CornerRadius="10" Padding="11,9" Background="#FF14223E" BorderBrush="#FF273E68" BorderThickness="1.5">
+                <Button x:Name="ThemeOat" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        CornerRadius="9" Padding="10,8" Background="#FFF7F5F0" BorderBrush="#FFDCD6CC" BorderThickness="1.5">
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Border Width="14" Height="14" CornerRadius="7" Background="#FF0E1830" BorderBrush="#FF60A5FA" BorderThickness="2" />
-                    <TextBlock Text="深空靛蓝" FontFamily="Microsoft YaHei UI" FontSize="12.5" Foreground="#FFF1F6FF" />
+                    <Border Width="14" Height="14" CornerRadius="7" Background="#FFEFECE6" BorderBrush="#FF4F7694" BorderThickness="2" />
+                    <TextBlock Text="莫兰迪燕麦 · 浅" FontFamily="Microsoft YaHei UI" FontSize="12" Foreground="#FF252320" />
                   </StackPanel>
                 </Button>
-                <Button x:Name="ThemeEmerald" Grid.Row="1" Grid.Column="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                        CornerRadius="10" Padding="11,9" Background="#FF12272B" BorderBrush="#FF24484E" BorderThickness="1.5">
+                <Button x:Name="ThemeSage" Grid.Row="1" Grid.Column="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        CornerRadius="9" Padding="10,8" Background="#FF25312C" BorderBrush="#FF364841" BorderThickness="1.5">
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Border Width="14" Height="14" CornerRadius="7" Background="#FF0D1D20" BorderBrush="#FF2DD4BF" BorderThickness="2" />
-                    <TextBlock Text="森墨青岩" FontFamily="Microsoft YaHei UI" FontSize="12.5" Foreground="#FFF0FAF9" />
+                    <Border Width="14" Height="14" CornerRadius="7" Background="#FF1E2824" BorderBrush="#FF87B5A2" BorderThickness="2" />
+                    <TextBlock Text="鼠尾草灰绿" FontFamily="Microsoft YaHei UI" FontSize="12" Foreground="#FFEEF4F1" />
                   </StackPanel>
                 </Button>
-                <Button x:Name="ThemeGraphite" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                        CornerRadius="10" Padding="11,9" Background="#FF1E1E26" BorderBrush="#FF343442" BorderThickness="1.5">
+                <Button x:Name="ThemeRose" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        CornerRadius="9" Padding="10,8" Background="#FF31282D" BorderBrush="#FF493C43" BorderThickness="1.5">
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Border Width="14" Height="14" CornerRadius="7" Background="#FF17171C" BorderBrush="#FF7DD3FC" BorderThickness="2" />
-                    <TextBlock Text="暖炭石墨" FontFamily="Microsoft YaHei UI" FontSize="12.5" Foreground="#FFF4F4F7" />
+                    <Border Width="14" Height="14" CornerRadius="7" Background="#FF292226" BorderBrush="#FFCC97A2" BorderThickness="2" />
+                    <TextBlock Text="豆沙雾粉" FontFamily="Microsoft YaHei UI" FontSize="12" Foreground="#FFF5EFF2" />
+                  </StackPanel>
+                </Button>
+                <Button x:Name="ThemeClay" Grid.Row="2" Grid.Column="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        CornerRadius="9" Padding="10,8" Background="#FFF8F3EE" BorderBrush="#FFDFD3C8" BorderThickness="1.5">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Border Width="14" Height="14" CornerRadius="7" Background="#FFF1EAE3" BorderBrush="#FFB3735C" BorderThickness="2" />
+                    <TextBlock Text="暖陶杏灰 · 浅" FontFamily="Microsoft YaHei UI" FontSize="12" Foreground="#FF2B2420" />
+                  </StackPanel>
+                </Button>
+                <Button x:Name="ThemeGraphite" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        CornerRadius="9" Padding="10,8" Background="#FF2C2C2F" BorderBrush="#FF3E3E43" BorderThickness="1.5">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Border Width="14" Height="14" CornerRadius="7" Background="#FF1C1C1E" BorderBrush="#FF6EA8D8" BorderThickness="2" />
+                    <TextBlock Text="极简石墨" FontFamily="Microsoft YaHei UI" FontSize="12" Foreground="#FFF2F2F5" />
                   </StackPanel>
                 </Button>
               </Grid>
             </StackPanel>
 
-            <!-- Holiday Skins -->
+            <!-- Festive Holiday Skins -->
             <StackPanel Spacing="8">
               <StackPanel Orientation="Horizontal" Spacing="6">
-                <TextBlock Text="节日限定皮肤" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFF4C97A" />
-                <TextBlock Text="· 深色高对比护眼" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#FF7D90A8" />
+                <TextBlock Text="节日限定皮肤" FontFamily="Microsoft YaHei UI" FontSize="11.8" FontWeight="SemiBold" Foreground="#FFE2C181" />
+                <TextBlock x:Name="SecFestiveSub" Text="· 高对比护眼" FontFamily="Microsoft YaHei UI" FontSize="10.8" Foreground="#FF8C99A8" />
               </StackPanel>
               <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Button x:Name="ThemeChristmas" Grid.Column="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                        CornerRadius="10" Padding="11,10" Background="#FF12261F" BorderBrush="#FF2B5242" BorderThickness="1.5">
+                        CornerRadius="9" Padding="10,9" Background="#FF1D3028" BorderBrush="#FF315143" BorderThickness="1.5">
                   <StackPanel Spacing="2">
                     <StackPanel Orientation="Horizontal" Spacing="7">
-                      <Border Width="14" Height="14" CornerRadius="7" Background="#FF0C1D17" BorderBrush="#FFF4C97A" BorderThickness="2" />
-                      <TextBlock Text="圣诞冬夜" FontFamily="Microsoft YaHei UI" FontSize="12.5" FontWeight="SemiBold" Foreground="#FFF6FBF8" />
+                      <Border Width="14" Height="14" CornerRadius="7" Background="#FF16261F" BorderBrush="#FFE2C181" BorderThickness="2" />
+                      <TextBlock Text="圣诞冬夜" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFF3F8F5" />
                     </StackPanel>
-                    <TextBlock Text="深松绿 · 暖星金雪花" FontFamily="Microsoft YaHei UI" FontSize="10.2" Foreground="#FF9BBAA9" Margin="21,0,0,0" />
+                    <TextBlock Text="深松绿 · 飘落雪花粒子" FontFamily="Microsoft YaHei UI" FontSize="10" Foreground="#FFA8C1B5" Margin="21,0,0,0" />
                   </StackPanel>
                 </Button>
                 <Button x:Name="ThemeSpring" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                        CornerRadius="10" Padding="11,10" Background="#FF291116" BorderBrush="#FF63392E" BorderThickness="1.5">
+                        CornerRadius="9" Padding="10,9" Background="#FF31181C" BorderBrush="#FF5D3432" BorderThickness="1.5">
                   <StackPanel Spacing="2">
                     <StackPanel Orientation="Horizontal" Spacing="7">
-                      <Border Width="14" Height="14" CornerRadius="7" Background="#FF200C10" BorderBrush="#FFF7CA72" BorderThickness="2" />
-                      <TextBlock Text="新春赤金" FontFamily="Microsoft YaHei UI" FontSize="12.5" FontWeight="SemiBold" Foreground="#FFFFF8F0" />
+                      <Border Width="14" Height="14" CornerRadius="7" Background="#FF281316" BorderBrush="#FFE6C27A" BorderThickness="2" />
+                      <TextBlock Text="新春赤金" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFFFF6EE" />
                     </StackPanel>
-                    <TextBlock Text="暗漆红 · 鎏金祥云灯笼" FontFamily="Microsoft YaHei UI" FontSize="10.2" Foreground="#FFD4B4A8" Margin="21,0,0,0" />
+                    <TextBlock Text="暗漆红 · 鎏金祥云灯笼" FontFamily="Microsoft YaHei UI" FontSize="10" Foreground="#FFD4B5AA" Margin="21,0,0,0" />
                   </StackPanel>
                 </Button>
               </Grid>
             </StackPanel>
 
-            <Border Height="1" Background="#1AFFFFFF" />
+            <Border x:Name="DrawerDiv1" Height="1" Background="#FF303945" />
 
-            <!-- Visual Motion & Close-to-Tray -->
+            <!-- Power Display Mode & Visual Preferences -->
             <StackPanel Spacing="10">
-              <TextBlock Text="交互与视觉" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FF94A3B8" />
-              <ToggleSwitch x:Name="Motion" Header="功率流动态粒子光效" IsOn="True" OnContent="开启（后台自动暂停）" OffContent="关闭" />
-              <ToggleSwitch x:Name="CloseToTray" Header="点击关闭按钮时最小化到托盘后台" IsOn="True" OnContent="后台运行（右键/左键托盘退出）" OffContent="直接退出程序" />
+              <TextBlock x:Name="SecDisplay" Text="功率显示与交互" FontFamily="Microsoft YaHei UI" FontSize="11.8" FontWeight="SemiBold" Foreground="#FFA2AEBC" />
+              <ToggleSwitch x:Name="RealtimeRefresh" Header="功率实时刷新（默认关闭）" IsOn="False"
+                            OnContent="开启 · 1 秒即时数值刷新" OffContent="关闭 · 充电器稳态防抖显示（推荐）" />
+              <ToggleSwitch x:Name="Motion" Header="电流粒子与圣诞雪花动效" IsOn="True" OnContent="开启（后台自动暂停）" OffContent="关闭" />
+              <ToggleSwitch x:Name="CloseToTray" Header="点击关闭按钮时最小化到托盘" IsOn="True" OnContent="后台运行（右键托盘退出）" OffContent="直接退出程序" />
             </StackPanel>
 
-            <Border Height="1" Background="#1AFFFFFF" />
+            <Border x:Name="DrawerDiv2" Height="1" Background="#FF303945" />
 
             <!-- Ultra-Low-Power Background Eco Strategy -->
             <StackPanel Spacing="8">
-              <TextBlock Text="后台节能策略（窗口隐藏后生效）" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FF94A3B8" />
+              <TextBlock x:Name="SecEco" Text="后台节能策略（窗口隐藏后生效）" FontFamily="Microsoft YaHei UI" FontSize="11.8" FontWeight="SemiBold" Foreground="#FFA2AEBC" />
               <Button x:Name="EcoBtn5s" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                      CornerRadius="10" Padding="12,9" Background="#FF151D2C" BorderBrush="#FF34D399" BorderThickness="1.5">
-                <StackPanel Spacing="2">
-                  <TextBlock Text="极省电模式 · 推荐（后台 5 秒轻采）" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFF1F5F9" />
-                  <TextBlock Text="启用 EcoQoS 能效核调度，跳过 WMI/NVML/UIA，不唤醒独显" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF8B9BB0" TextWrapping="Wrap" />
+                      CornerRadius="9" Padding="11,8" Background="#FF272E38" BorderBrush="#FF7DB59D" BorderThickness="1.5">
+                <StackPanel Spacing="1.5">
+                  <TextBlock x:Name="EcoBtn5sTitle" Text="极省电模式 · 推荐（后台 5 秒轻采）" FontFamily="Microsoft YaHei UI" FontSize="11.8" FontWeight="SemiBold" Foreground="#FFEDF1F5" />
+                  <TextBlock x:Name="EcoBtn5sSub" Text="启用 EcoQoS 能效核调度，跳过 WMI/NVML/UIA，不唤醒独显" FontFamily="Microsoft YaHei UI" FontSize="10.2" Foreground="#FFA2AEBC" TextWrapping="Wrap" />
                 </StackPanel>
               </Button>
               <Button x:Name="EcoBtnSleep" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                      CornerRadius="10" Padding="12,9" Background="#FF151D2C" BorderBrush="#FF26344A" BorderThickness="1.5">
-                <StackPanel Spacing="2">
-                  <TextBlock Text="深度休眠模式（后台零唤醒）" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFF1F5F9" />
-                  <TextBlock Text="隐藏后完全暂停采样（0% CPU），点击托盘图标毫秒级唤醒" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF8B9BB0" TextWrapping="Wrap" />
+                      CornerRadius="9" Padding="11,8" Background="#FF272E38" BorderBrush="#FF374250" BorderThickness="1.5">
+                <StackPanel Spacing="1.5">
+                  <TextBlock x:Name="EcoBtnSleepTitle" Text="深度休眠模式（后台零唤醒）" FontFamily="Microsoft YaHei UI" FontSize="11.8" FontWeight="SemiBold" Foreground="#FFEDF1F5" />
+                  <TextBlock x:Name="EcoBtnSleepSub" Text="隐藏后完全暂停采样（0% CPU），点击托盘图标毫秒级唤醒" FontFamily="Microsoft YaHei UI" FontSize="10.2" Foreground="#FFA2AEBC" TextWrapping="Wrap" />
                 </StackPanel>
               </Button>
               <Button x:Name="EcoBtn2s" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                      CornerRadius="10" Padding="12,9" Background="#FF151D2C" BorderBrush="#FF26344A" BorderThickness="1.5">
-                <StackPanel Spacing="2">
-                  <TextBlock Text="持续波形模式（后台 2 秒轻采）" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="#FFF1F5F9" />
-                  <TextBlock Text="仅采集原生电池与 EMI 计数器，保持历史波形连续（跳过独显/WMI）" FontFamily="Microsoft YaHei UI" FontSize="10.5" Foreground="#FF8B9BB0" TextWrapping="Wrap" />
+                      CornerRadius="9" Padding="11,8" Background="#FF272E38" BorderBrush="#FF374250" BorderThickness="1.5">
+                <StackPanel Spacing="1.5">
+                  <TextBlock x:Name="EcoBtn2sTitle" Text="持续波形模式（后台 2 秒轻采）" FontFamily="Microsoft YaHei UI" FontSize="11.8" FontWeight="SemiBold" Foreground="#FFEDF1F5" />
+                  <TextBlock x:Name="EcoBtn2sSub" Text="仅采集原生电池与 EMI 计数器，保持历史波形连续（跳过独显/WMI）" FontFamily="Microsoft YaHei UI" FontSize="10.2" Foreground="#FFA2AEBC" TextWrapping="Wrap" />
                 </StackPanel>
               </Button>
             </StackPanel>
 
-            <!-- Hardware Sensors Diagnostics -->
-            <Border x:Name="SensorDiagCard" CornerRadius="10" Background="#FF0E1420" BorderBrush="#FF202D40" BorderThickness="1" Padding="12,9">
+            <!-- Sensor & PD Diagnostics -->
+            <Border x:Name="SensorDiagCard" CornerRadius="9" Background="#FF1D232B" BorderBrush="#FF313A46" BorderThickness="1" Padding="11,9">
               <StackPanel Spacing="4">
-                <TextBlock Text="传感器连接状态" FontFamily="Microsoft YaHei UI" FontSize="11.5" FontWeight="SemiBold" Foreground="#FF94A3B8" />
-                <TextBlock x:Name="SensorDiagText" Text="正在检测硬件接口…" FontFamily="Microsoft YaHei UI" FontSize="11" Foreground="#FFCBD5E1" TextWrapping="Wrap" />
+                <TextBlock x:Name="SensorDiagTitle" Text="硬件传感器与 PD 信号诊断" FontFamily="Microsoft YaHei UI" FontSize="11" FontWeight="SemiBold" Foreground="#FFA2AEBC" />
+                <TextBlock x:Name="SensorDiagText" Text="正在检测硬件接口…" FontFamily="Microsoft YaHei UI" FontSize="10.6" Foreground="#FFEDF1F5" TextWrapping="Wrap" />
               </StackPanel>
             </Border>
           </StackPanel>
         </ScrollViewer>
 
-        <Button x:Name="DoneSettings" Grid.Row="2" Content="完成并返回监控" HorizontalAlignment="Stretch" CornerRadius="10" Padding="0,9"
-                Background="#2238BDF8" BorderBrush="#5538BDF8" BorderThickness="1" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" />
+        <Button x:Name="DoneSettings" Grid.Row="2" Content="完成并返回监控" HorizontalAlignment="Stretch" CornerRadius="9" Padding="0,9"
+                Background="#2A83A8C7" BorderBrush="#6683A8C7" BorderThickness="1" FontFamily="Microsoft YaHei UI" FontWeight="SemiBold" />
       </Grid>
     </Border>
   </Grid>
