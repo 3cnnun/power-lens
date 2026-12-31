@@ -5,6 +5,7 @@ mod battery_ioctl;
 mod emi;
 mod estimator;
 mod flyout;
+mod flyout_view;
 mod nvml;
 mod sampler;
 mod source;
@@ -31,7 +32,13 @@ use source::ChargerKind;
 use theme::{load_pref, ThemeId};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::RectInt32;
-use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, MF_CHECKED,
+    MF_SEPARATOR, MF_STRING, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu,
+};
+use windows::core::{PCWSTR, w};
 use windows_core::{HSTRING, Interface, Result};
 use winio::debug_log;
 
@@ -198,19 +205,14 @@ pub(crate) fn run_window(
         })
     };
 
-    // Pin button in main window title bar
+    // Pin button in main window title bar (only affects the main window)
     {
         let pin = handles.pin_button.clone();
-        let slot = Arc::clone(&flyout_slot);
         let clicked = pin.clone();
         pin.Click(&RoutedEventHandler::new(move |_, _| {
             let checked = clicked.IsChecked().ok().and_then(|v| v.Value().ok()).unwrap_or(false);
             let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
             let _ = tray::set_topmost(h, checked);
-            let fly = slot.lock().unwrap().clone();
-            if let Some(f) = fly {
-                f.set_pin_state(checked);
-            }
             Ok(())
         }))?;
     }
@@ -248,15 +250,12 @@ pub(crate) fn run_window(
             })
         },
         on_toggle_pin: {
-            let pin = handles.pin_button.clone();
+            let slot = Arc::clone(&flyout_slot);
             Box::new(move || {
-                let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
-                let next = !tray::is_topmost(h);
-                let _ = tray::set_topmost(h, next);
-                if let Ok(value) = windows::Foundation::PropertyValue::CreateBoolean(next)
-                    .and_then(|v| v.cast::<windows::Foundation::IReference<bool>>())
-                {
-                    let _ = pin.SetIsChecked(&value);
+                let fly = slot.lock().unwrap().clone();
+                let next = fly.as_ref().map(|f| !f.is_pinned()).unwrap_or(false);
+                if let Some(f) = fly {
+                    f.set_pinned(next);
                 }
                 next
             })
@@ -299,17 +298,23 @@ pub(crate) fn run_window(
         }
     }
 
-    // System tray icon with instant flyout popup on click/right-click & main restore on double-click.
+    // System tray icon: left click opens (or closes) the flyout, double click shows the
+    // main window, right click opens a context menu (main window / flyout forms / exit).
     {
         let q_fly = queue.clone();
         let q_show = queue.clone();
+        let q_menu = queue.clone();
         let q_vis = queue.clone();
         let slot_fly = Arc::clone(&flyout_slot);
         let slot_show = Arc::clone(&flyout_slot);
+        let slot_menu = Arc::clone(&flyout_slot);
         let act_fly = Arc::clone(&flyout_actions);
         let act_show = Arc::clone(&flyout_actions);
+        let act_menu = Arc::clone(&flyout_actions);
         let samp_fly = Arc::clone(&sampler);
+        let samp_menu = Arc::clone(&sampler);
         let sync_show = Arc::clone(&sync_power_state);
+        let sync_menu = Arc::clone(&sync_power_state);
         let sync_vis = Arc::clone(&sync_power_state);
 
         let tray = tray::TrayIcon::new(
@@ -344,6 +349,107 @@ pub(crate) fn run_window(
                         let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
                         tray::show_and_restore(h);
                         sync();
+                        Ok(())
+                    }));
+                }),
+                on_tray_menu: Box::new(move || {
+                    let slot = Arc::clone(&slot_menu);
+                    let act = Arc::clone(&act_menu);
+                    let samp = Arc::clone(&samp_menu);
+                    let sync = Arc::clone(&sync_menu);
+                    let _ = q_menu.TryEnqueue(&DispatcherQueueHandler::new(move || {
+                        let fly = slot.lock().unwrap().clone();
+                        let (visible, form) = match fly.as_ref() {
+                            Some(f) => (f.is_visible(), f.current_form()),
+                            None => (false, flyout::FlyForm::Card),
+                        };
+                        let mut pt = POINT::default();
+                        unsafe {
+                            let _ = GetCursorPos(&mut pt);
+                        }
+                        let h = windows::Win32::Foundation::HWND(hraw as *mut core::ffi::c_void);
+                        unsafe {
+                            let Ok(menu) = CreatePopupMenu() else {
+                                return Ok(());
+                            };
+                            let check = |on: bool| {
+                                if on {
+                                    MF_STRING | MF_CHECKED
+                                } else {
+                                    MF_STRING
+                                }
+                            };
+                            let _ = AppendMenuW(menu, MF_STRING, 1, w!("显示主界面"));
+                            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+                            let _ = AppendMenuW(
+                                menu,
+                                check(visible && form == flyout::FlyForm::Card),
+                                10,
+                                w!("显示浮窗"),
+                            );
+                            let _ = AppendMenuW(
+                                menu,
+                                check(visible && form == flyout::FlyForm::Compact),
+                                11,
+                                w!("显示迷你胶囊"),
+                            );
+                            let _ = AppendMenuW(
+                                menu,
+                                check(visible && form == flyout::FlyForm::Bubble),
+                                12,
+                                w!("显示悬浮球"),
+                            );
+                            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+                            if visible {
+                                let _ = AppendMenuW(menu, MF_STRING, 20, w!("隐藏浮窗"));
+                            }
+                            let _ = AppendMenuW(menu, MF_STRING, 21, w!("退出"));
+                            let cmd = TrackPopupMenu(
+                                menu,
+                                TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                pt.x,
+                                pt.y,
+                                None,
+                                h,
+                                None,
+                            )
+                            .0;
+                            let _ = DestroyMenu(menu);
+                            // Dismiss the menu immediately after a selection (classic tray trick).
+                            let _ = PostMessageW(Some(h), 0, WPARAM(0), LPARAM(0));
+                            match cmd {
+                                1 => {
+                                    if let Some(f) = fly.as_ref() {
+                                        f.hide(&act);
+                                    }
+                                    tray::show_and_restore(h);
+                                    sync();
+                                }
+                                10 | 11 | 12 => {
+                                    let target = match cmd {
+                                        10 => flyout::FlyForm::Card,
+                                        11 => flyout::FlyForm::Compact,
+                                        _ => flyout::FlyForm::Bubble,
+                                    };
+                                    if let Some(f) = fly.as_ref() {
+                                        samp.wake_now();
+                                        let snap = samp.snapshot();
+                                        f.show_form(&snap, target, &act);
+                                    } else {
+                                        tray::show_and_restore(h);
+                                    }
+                                }
+                                20 => {
+                                    if let Some(f) = fly.as_ref() {
+                                        f.hide(&act);
+                                    }
+                                }
+                                21 => {
+                                    (act.on_exit)();
+                                }
+                                _ => {}
+                            }
+                        }
                         Ok(())
                     }));
                 }),

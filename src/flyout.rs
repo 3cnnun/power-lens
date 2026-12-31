@@ -1,75 +1,70 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+//! Standalone Win32 layered floating widget (Card / Compact capsule / Bubble).
+//!
+//! The flyout is completely independent from the WinUI main window:
+//!  - its "pin" state only affects the flyout itself (`WS_EX_TOPMOST` + stay on blur);
+//!  - dragging works like an ordinary window (press and move, no long-press delay);
+//!  - dragging the border resizes it, and crossing size thresholds morphs it between
+//!    Card <-> Compact capsule <-> Bubble automatically;
+//!  - the Bubble snaps half off-screen when released near a side edge;
+//!  - a right-click context menu gives access to every form / action.
+//!
+//! Rendering is done by `flyout_view` with GDI+ into a premultiplied DIB and pushed
+//! through `UpdateLayeredWindow`, avoiding WinUI 3 XAML Island layout limitations.
+
+use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
+use std::sync::Arc;
+use std::sync::Once;
 use std::time::Instant;
 
-use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
-use naui_winui3::Microsoft::UI::Windowing::{AppWindow, OverlappedPresenter};
-use naui_winui3::Microsoft::UI::Xaml::Controls::{Border, Button, FontIcon, TextBlock};
-use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
-use naui_winui3::Microsoft::UI::Xaml::Media::SolidColorBrush;
-use naui_winui3::Microsoft::UI::Xaml::{FrameworkElement, RoutedEventHandler, UIElement, Visibility, Window};
-use naui_winui3::IWindowNative;
-use windows::Graphics::RectInt32;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_ROUND,
+use naui_winui3::Microsoft::UI::Dispatching::DispatcherQueue;
+use windows::core::{PCWSTR, w};
+use windows::Win32::Foundation::{
+    GetLastError, HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    ScreenToClient,
 };
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    GWL_EXSTYLE, GWL_STYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, WA_INACTIVE, WM_ACTIVATE, WM_KEYDOWN, WS_CAPTION, WS_EX_TOOLWINDOW,
-    WS_POPUP, WS_THICKFRAME,
+    AppendMenuW, CREATESTRUCTW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+    GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST,
+    IDC_ARROW, IDC_HAND, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, LoadCursorW,
+    MA_NOACTIVATE, MF_CHECKED, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassExW, SW_HIDE,
+    SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetCursor,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, WA_INACTIVE, WM_ACTIVATE, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY,
+    WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_POPUP,
 };
-use windows_core::{HSTRING, Interface};
+use windows_core::Result;
 
-use crate::sampler::{PowerMode, PowerSnapshot};
-use crate::theme::{format_duration_hours, load_color, load_tier_label, FestiveKind, ThemeId};
-use crate::ui::{make_brush, mode_color, set_border_bg, set_border_stroke, set_text, set_text_color};
+use crate::flyout_view::{
+    BUBBLE_DIP, CARD_H_DIP, CARD_W_DIP, COMPACT_H_DIP, COMPACT_W_DIP, card_button_at,
+};
+use crate::sampler::PowerSnapshot;
+use crate::theme::{ThemeId, ThemePalette, load_pref, save_pref};
 
-const FLYOUT_XAML: &str = include_str!("flyout.xaml");
-const FLY_BARS: usize = 16;
-const FLYOUT_W_DIP: i32 = 344;
-const FLYOUT_H_DIP: i32 = 434;
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
-struct FlyoutHook {
-    on_blur: Box<dyn Fn() + Send>,
-}
-
-struct SendHook(Option<FlyoutHook>);
-unsafe impl Send for SendHook {}
-unsafe impl Sync for SendHook {}
-
-static FLYOUT_HOOK: Mutex<SendHook> = Mutex::new(SendHook(None));
-
-unsafe extern "system" fn flyout_subclass_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    _id: usize,
-    _data: usize,
-) -> LRESULT {
-    if msg == WM_ACTIVATE {
-        let state = (wparam.0 & 0xFFFF) as u32;
-        if state == WA_INACTIVE {
-            if let Some(hook) = FLYOUT_HOOK.lock().unwrap().0.as_ref() {
-                (hook.on_blur)();
-            }
-        }
-    } else if msg == WM_KEYDOWN && (wparam.0 as u32) == 0x1B {
-        if let Some(hook) = FLYOUT_HOOK.lock().unwrap().0.as_ref() {
-            (hook.on_blur)();
-        }
-        return LRESULT(0);
-    }
-    DefSubclassProc(hwnd, msg, wparam, lparam)
-}
+// Resize / morph thresholds (DIP).
+const CARD_TO_COMPACT_W: f32 = 240.0;
+const CARD_TO_COMPACT_H: f32 = 90.0;
+const CARD_MIN_W: f32 = 241.0;
+const CARD_MIN_H: f32 = 91.0;
+const CARD_MAX_W: f32 = 720.0;
+const CARD_MAX_H: f32 = 900.0;
+const COMPACT_TO_BUBBLE_W: f32 = 96.0;
+const COMPACT_TO_CARD_W: f32 = 300.0;
+const COMPACT_MIN_W: f32 = 97.0;
+const COMPACT_MAX_W: f32 = 299.0;
+/// How close (DIP) the bubble needs to be to a side edge to snap half off-screen.
+const BUBBLE_SNAP_DIP: f32 = 22.0;
 
 pub struct FlyoutActions {
     pub on_open_main: Box<dyn Fn() + Send + Sync>,
@@ -79,546 +74,1407 @@ pub struct FlyoutActions {
     pub on_visibility_changed: Box<dyn Fn(bool) + Send + Sync>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FlyForm {
+    Card,
+    Compact,
+    Bubble,
+}
+
+impl FlyForm {
+    fn key(self) -> &'static str {
+        match self {
+            FlyForm::Card => "card",
+            FlyForm::Compact => "compact",
+            FlyForm::Bubble => "bubble",
+        }
+    }
+    fn from_key(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "compact" | "capsule" => FlyForm::Compact,
+            "bubble" | "ball" => FlyForm::Bubble,
+            _ => FlyForm::Card,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DockEdge {
+    None,
+    Left,
+    Right,
+}
+
+impl DockEdge {
+    fn key(self) -> &'static str {
+        match self {
+            DockEdge::None => "none",
+            DockEdge::Left => "left",
+            DockEdge::Right => "right",
+        }
+    }
+    fn from_key(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "left" => DockEdge::Left,
+            "right" => DockEdge::Right,
+            _ => DockEdge::None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ButtonId {
+    OpenMain,
+    Pin,
+    Settings,
+    Exit,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DragKind {
+    Move,
+    Resize,
+    Button(ButtonId),
+}
+
+#[derive(Clone, Copy, Default)]
+struct EdgeFlags {
+    left: bool,
+    right: bool,
+    top: bool,
+    bottom: bool,
+}
+
+impl EdgeFlags {
+    fn any(&self) -> bool {
+        self.left || self.right || self.top || self.bottom
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DragState {
+    kind: DragKind,
+    start_cursor: POINT,
+    start_rect: RECT,
+    moved: bool,
+    edge: EdgeFlags,
+}
+
+struct Inner {
+    form: FlyForm,
+    pinned: bool,
+    visible: bool,
+    last_hidden: Option<Instant>,
+    card_w_dip: f32,
+    card_h_dip: f32,
+    pos: Option<(i32, i32)>,
+    dock: DockEdge,
+    theme: ThemePalette,
+    last_snap: Option<PowerSnapshot>,
+    drag: Option<DragState>,
+    hover: Option<ButtonId>,
+    pressed: Option<ButtonId>,
+    menu_open: bool,
+    tracking_leave: bool,
+}
+
 pub struct TrayFlyout {
-    window: Window,
-    app_window: AppWindow,
-    hwnd_raw: isize,
-    activated_once: AtomicBool,
-    visible: Arc<AtomicBool>,
-    last_hidden: Arc<Mutex<Option<Instant>>>,
+    hwnd: Cell<isize>,
+    inner: RefCell<Inner>,
+    actions: Arc<FlyoutActions>,
+}
 
-    root_border: Border,
-    festive_line: Border,
-    festive_tag: Border,
-    festive_tag_text: TextBlock,
-    cards: Vec<Border>,
-    wave_card: Border,
-    tracks: Vec<Border>,
+// All window access happens on the WinUI UI thread. The main loop only hands us
+// shared references (via Arc) from UI-thread callbacks, so manual Sync is sound.
+unsafe impl Send for TrayFlyout {}
+unsafe impl Sync for TrayFlyout {}
 
-    status_pill: Border,
-    status_dot: Border,
-    status_text: TextBlock,
-    hero_label: TextBlock,
-    tier_pill: Border,
-    tier_text: TextBlock,
-    hero_watts: TextBlock,
-    charger_text: TextBlock,
-    gauge_fill: Border,
-    time_icon: FontIcon,
-    time_text: TextBlock,
+fn rect_w(r: &RECT) -> i32 {
+    r.right - r.left
+}
+fn rect_h(r: &RECT) -> i32 {
+    r.bottom - r.top
+}
 
-    batt_fill: Border,
-    batt_bolt: UIElement,
-    batt_main: TextBlock,
-    batt_sub: TextBlock,
-    batt_rate: TextBlock,
+fn dpi_scale(hwnd: HWND) -> f32 {
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    dpi.max(96) as f32 / 96.0
+}
 
-    pkg_label: TextBlock,
-    pkg_val: TextBlock,
-    pkg_bar: Border,
-    rest_val: TextBlock,
-    rest_bar: Border,
-    dgpu_label: TextBlock,
-    dgpu_val: TextBlock,
-    dgpu_bar: Border,
+fn px(dip: f32, scale: f32) -> i32 {
+    (dip * scale).round() as i32
+}
 
-    wave_stats: TextBlock,
-    bars: Vec<Border>,
-    pin_text: TextBlock,
+fn form_px_size(form: FlyForm, card_w_dip: f32, card_h_dip: f32, scale: f32) -> (i32, i32) {
+    match form {
+        FlyForm::Card => (px(card_w_dip, scale).max(1), px(card_h_dip, scale).max(1)),
+        FlyForm::Compact => (
+            px(COMPACT_W_DIP, scale).max(1),
+            px(COMPACT_H_DIP, scale).max(1),
+        ),
+        FlyForm::Bubble => {
+            let b = px(BUBBLE_DIP, scale).max(1);
+            (b, b)
+        }
+    }
+}
 
-    brush_teal: SolidColorBrush,
-    brush_cyan: SolidColorBrush,
-    brush_amber: SolidColorBrush,
-    brush_coral: SolidColorBrush,
-    brush_muted: SolidColorBrush,
+unsafe fn monitor_work(hmon: HMONITOR) -> RECT {
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if GetMonitorInfoW(hmon, &mut info).as_bool() {
+        info.rcWork
+    } else {
+        RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        }
+    }
+}
+
+fn work_rect_at(pt: POINT) -> RECT {
+    unsafe {
+        let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        monitor_work(hmon)
+    }
+}
+
+fn clamp_origin(x: i32, y: i32, w: i32, h: i32, work: RECT, margin: i32) -> (i32, i32) {
+    let min_x = work.left + margin;
+    let max_x = (work.right - w - margin).max(min_x);
+    let min_y = work.top + margin;
+    let max_y = (work.bottom - h - margin).max(min_y);
+    (x.clamp(min_x, max_x), y.clamp(min_y, max_y))
+}
+
+fn load_card_size() -> (f32, f32) {
+    let raw = load_pref("flyout_card_size");
+    let mut it = raw.trim().split(',');
+    let w = it
+        .next()
+        .and_then(|s| s.trim().parse::<f32>().ok())
+        .unwrap_or(CARD_W_DIP);
+    let h = it
+        .next()
+        .and_then(|s| s.trim().parse::<f32>().ok())
+        .unwrap_or(CARD_H_DIP);
+    (
+        w.clamp(CARD_MIN_W, CARD_MAX_W),
+        h.clamp(CARD_MIN_H, CARD_MAX_H),
+    )
+}
+
+fn save_card_size(w: f32, h: f32) {
+    save_pref("flyout_card_size", &format!("{:.2},{:.2}", w, h));
+}
+
+fn load_pos() -> Option<(i32, i32)> {
+    let raw = load_pref("flyout_pos");
+    let mut it = raw.trim().split(',');
+    let x = it.next()?.trim().parse::<i32>().ok()?;
+    let y = it.next()?.trim().parse::<i32>().ok()?;
+    Some((x, y))
+}
+
+fn save_pos(pos: (i32, i32)) {
+    save_pref("flyout_pos", &format!("{},{}", pos.0, pos.1));
+}
+
+unsafe fn get_rect(hwnd: HWND) -> RECT {
+    let mut r = RECT::default();
+    let _ = GetWindowRect(hwnd, &mut r);
+    r
+}
+
+fn client_xy(lparam: LPARAM) -> (i32, i32) {
+    let x = (lparam.0 & 0xFFFF) as i16 as i32;
+    let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+    (x, y)
+}
+
+fn edge_cursor(e: EdgeFlags) -> PCWSTR {
+    if (e.left && e.top) || (e.right && e.bottom) {
+        IDC_SIZENWSE
+    } else if (e.right && e.top) || (e.left && e.bottom) {
+        IDC_SIZENESW
+    } else if e.left || e.right {
+        IDC_SIZEWE
+    } else {
+        IDC_SIZENS
+    }
+}
+
+enum ResizeOutcome {
+    Apply(RECT),
+    Switch(FlyForm, i32, i32, i32, i32),
+}
+
+static CLASS_ONCE: Once = Once::new();
+
+fn ensure_window_class() {
+    CLASS_ONCE.call_once(|| unsafe {
+        let hinstance = GetModuleHandleW(None)
+            .map(|m: HMODULE| HINSTANCE(m.0))
+            .unwrap_or_default();
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: Default::default(),
+            lpfnWndProc: Some(wndproc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinstance,
+            hIcon: Default::default(),
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            hbrBackground: Default::default(),
+            lpszMenuName: PCWSTR::null(),
+            lpszClassName: w!("PowerLensFlyoutWindow"),
+            hIconSm: Default::default(),
+        };
+        let atom = RegisterClassExW(&wc);
+        if atom == 0 {
+            // Class may already exist in this process; CreateWindowExW will report a real error.
+            let _ = GetLastError();
+        }
+    });
+}
+
+unsafe fn module_instance() -> HINSTANCE {
+    GetModuleHandleW(None)
+        .map(|m: HMODULE| HINSTANCE(m.0))
+        .unwrap_or_default()
 }
 
 impl TrayFlyout {
     pub fn create(
-        queue: DispatcherQueue,
+        _queue: DispatcherQueue,
         initial_theme: ThemeId,
         actions: Arc<FlyoutActions>,
-    ) -> windows_core::Result<Arc<Self>> {
-        let root_val = XamlReader::Load(&HSTRING::from(FLYOUT_XAML))?;
-        let root = root_val.cast::<FrameworkElement>()?;
+    ) -> Result<Arc<Self>> {
+        ensure_window_class();
 
-        macro_rules! find {
-            ($name:literal, $ty:ty) => {
-                root.FindName(&HSTRING::from($name))?.cast::<$ty>()?
-            };
-        }
+        let form = FlyForm::from_key(&load_pref("flyout_form"));
+        let (card_w_dip, card_h_dip) = load_card_size();
+        let pos = load_pos();
+        let dock = DockEdge::from_key(&load_pref("flyout_dock"));
 
-        let window = Window::new()?;
-        window.SetContent(&root)?;
-        let _ = window.SetExtendsContentIntoTitleBar(true);
-        let app_window = window.AppWindow()?;
-        let _ = app_window.SetIsShownInSwitchers(false);
+        let scale = unsafe { GetDpiForSystem().max(96) as f32 / 96.0 };
+        let (w0, h0) = form_px_size(form, card_w_dip, card_h_dip, scale);
 
-        if let Ok(presenter) = app_window.Presenter().and_then(|p| p.cast::<OverlappedPresenter>()) {
-            let _ = presenter.SetIsResizable(false);
-            let _ = presenter.SetIsMaximizable(false);
-            let _ = presenter.SetIsMinimizable(false);
-            let _ = presenter.SetIsAlwaysOnTop(true);
-            let _ = presenter.SetBorderAndTitleBar(false, false);
-        }
+        let flyout = Arc::new(Self {
+            hwnd: Cell::new(0),
+            actions: Arc::clone(&actions),
+            inner: RefCell::new(Inner {
+                form,
+                pinned: false,
+                visible: false,
+                last_hidden: None,
+                card_w_dip,
+                card_h_dip,
+                pos,
+                dock,
+                theme: initial_theme.palette(),
+                last_snap: None,
+                drag: None,
+                hover: None,
+                pressed: None,
+                menu_open: false,
+                tracking_leave: false,
+            }),
+        });
 
-        let hwnd = unsafe { window.cast::<IWindowNative>()?.WindowHandle()? };
+        let ptr = Arc::as_ptr(&flyout) as *const c_void;
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW,
+                w!("PowerLensFlyoutWindow"),
+                w!("PowerLens Flyout"),
+                WS_POPUP,
+                0,
+                0,
+                w0,
+                h0,
+                None,
+                None,
+                Some(module_instance()),
+                Some(ptr),
+            )?
+        };
+        flyout.hwnd.set(hwnd.0 as isize);
+
+        // Recompute canonical size with the real window DPI.
+        let real_scale = dpi_scale(hwnd);
+        let (w, h) = form_px_size(form, card_w_dip, card_h_dip, real_scale);
         unsafe {
-            // Strip native caption/thick-frame & mark as tool window so no "WinUI Desktop" bar ever appears.
-            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
-            let clean_style = (style & !(WS_CAPTION.0 | WS_THICKFRAME.0)) | WS_POPUP.0;
-            SetWindowLongPtrW(hwnd, GWL_STYLE, clean_style as isize);
-            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0) as isize);
             let _ = SetWindowPos(
                 hwnd,
                 None,
                 0,
                 0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-            );
-            let dark: i32 = 1;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                &dark as *const _ as *const core::ffi::c_void,
-                std::mem::size_of_val(&dark) as u32,
-            );
-            let pref = DWMWCP_ROUND;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE,
-                &pref as *const _ as *const core::ffi::c_void,
-                std::mem::size_of_val(&pref) as u32,
+                w,
+                h,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
             );
         }
-
-        let visible = Arc::new(AtomicBool::new(false));
-        let last_hidden = Arc::new(Mutex::new(None));
-
-        let mut bars = Vec::with_capacity(FLY_BARS);
-        for i in 0..FLY_BARS {
-            bars.push(root.FindName(&HSTRING::from(format!("FBar{i}")))?.cast::<Border>()?);
-        }
-
-        let pin_text = find!("FlyPinText", TextBlock);
-
-        let flyout = Arc::new(Self {
-            window,
-            app_window: app_window.clone(),
-            hwnd_raw: hwnd.0 as isize,
-            activated_once: AtomicBool::new(false),
-            visible: Arc::clone(&visible),
-            last_hidden: Arc::clone(&last_hidden),
-            root_border: find!("FlyoutRoot", Border),
-            festive_line: find!("FlyFestiveLine", Border),
-            festive_tag: find!("FlyFestiveTag", Border),
-            festive_tag_text: find!("FlyFestiveTagText", TextBlock),
-            cards: vec![
-                find!("FlyHeroCard", Border),
-                find!("FlyBattCard", Border),
-                find!("FlyBreakCard", Border),
-            ],
-            wave_card: find!("FlyWaveCard", Border),
-            tracks: vec![
-                find!("FlyGaugeTrack", Border),
-                find!("FlyPkgTrack", Border),
-                find!("FlyRestTrack", Border),
-                find!("FlyDgpuTrack", Border),
-            ],
-            status_pill: find!("FlyStatusPill", Border),
-            status_dot: find!("FlyStatusDot", Border),
-            status_text: find!("FlyStatusText", TextBlock),
-            hero_label: find!("FlyHeroLabel", TextBlock),
-            tier_pill: find!("FlyTierPill", Border),
-            tier_text: find!("FlyTierText", TextBlock),
-            hero_watts: find!("FlyHeroWatts", TextBlock),
-            charger_text: find!("FlyChargerText", TextBlock),
-            gauge_fill: find!("FlyGaugeFill", Border),
-            time_icon: find!("FlyTimeIcon", FontIcon),
-            time_text: find!("FlyTimeText", TextBlock),
-            batt_fill: find!("FlyBattFill", Border),
-            batt_bolt: find!("FlyBattBolt", UIElement),
-            batt_main: find!("FlyBattMain", TextBlock),
-            batt_sub: find!("FlyBattSub", TextBlock),
-            batt_rate: find!("FlyBattRate", TextBlock),
-            pkg_label: find!("FlyPkgLabel", TextBlock),
-            pkg_val: find!("FlyPkgVal", TextBlock),
-            pkg_bar: find!("FlyPkgBar", Border),
-            rest_val: find!("FlyRestVal", TextBlock),
-            rest_bar: find!("FlyRestBar", Border),
-            dgpu_label: find!("FlyDgpuLabel", TextBlock),
-            dgpu_val: find!("FlyDgpuVal", TextBlock),
-            dgpu_bar: find!("FlyDgpuBar", Border),
-            wave_stats: find!("FlyWaveStats", TextBlock),
-            bars,
-            pin_text: pin_text.clone(),
-            brush_teal: make_brush(0xCC2DD4BF)?,
-            brush_cyan: make_brush(0xCC38BDF8)?,
-            brush_amber: make_brush(0xCCF59E0B)?,
-            brush_coral: make_brush(0xCCFB7185)?,
-            brush_muted: make_brush(0x22FFFFFF)?,
-        });
-
-        flyout.apply_theme(initial_theme);
-
-        // Quick action button wiring
-        {
-            let f = Arc::clone(&flyout);
-            let act = Arc::clone(&actions);
-            find!("FlyOpenMain", Button).Click(&RoutedEventHandler::new(move |_, _| {
-                f.hide(&act);
-                (act.on_open_main)();
-                Ok(())
-            }))?;
-        }
-        {
-            let act = Arc::clone(&actions);
-            let pt = pin_text.clone();
-            find!("FlyPinBtn", Button).Click(&RoutedEventHandler::new(move |_, _| {
-                let pinned = (act.on_toggle_pin)();
-                set_text(&pt, if pinned { "已置顶" } else { "置顶" });
-                Ok(())
-            }))?;
-        }
-        {
-            let f = Arc::clone(&flyout);
-            let act = Arc::clone(&actions);
-            find!("FlySettingsBtn", Button).Click(&RoutedEventHandler::new(move |_, _| {
-                f.hide(&act);
-                (act.on_open_settings)();
-                Ok(())
-            }))?;
-        }
-        {
-            let f = Arc::clone(&flyout);
-            let act = Arc::clone(&actions);
-            find!("FlyExitBtn", Button).Click(&RoutedEventHandler::new(move |_, _| {
-                f.hide(&act);
-                (act.on_exit)();
-                Ok(())
-            }))?;
-        }
-
-        // Subclass for instant auto-dismiss when clicking anywhere outside or pressing Escape.
-        {
-            let f = Arc::clone(&flyout);
-            let act = Arc::clone(&actions);
-            let q = queue.clone();
-            FLYOUT_HOOK.lock().unwrap().0 = Some(FlyoutHook {
-                on_blur: Box::new(move || {
-                    let f2 = Arc::clone(&f);
-                    let a2 = Arc::clone(&act);
-                    let _ = q.TryEnqueue(&DispatcherQueueHandler::new(move || {
-                        f2.hide(&a2);
-                        Ok(())
-                    }));
-                }),
-            });
-            unsafe {
-                let _ = SetWindowSubclass(hwnd, Some(flyout_subclass_proc), 2, 0);
-            }
-        }
-
-        let _ = app_window.Hide();
         Ok(flyout)
     }
 
     fn hwnd(&self) -> HWND {
-        HWND(self.hwnd_raw as *mut core::ffi::c_void)
+        HWND(self.hwnd.get() as *mut c_void)
     }
 
     pub fn is_visible(&self) -> bool {
-        self.visible.load(Ordering::Relaxed)
+        self.inner.borrow().visible
     }
 
-    pub fn set_pin_state(&self, pinned: bool) {
-        set_text(&self.pin_text, if pinned { "已置顶" } else { "置顶" });
+    pub fn is_pinned(&self) -> bool {
+        self.inner.borrow().pinned
     }
 
     pub fn apply_theme(&self, theme: ThemeId) {
-        let p = theme.palette();
-        set_border_bg(&self.root_border, p.flyout_bg);
-        set_border_stroke(&self.root_border, p.flyout_border);
-        for c in &self.cards {
-            set_border_bg(c, p.card_bg);
-            set_border_stroke(c, p.card_border);
+        {
+            self.inner.borrow_mut().theme = theme.palette();
         }
-        set_border_bg(&self.wave_card, p.subcard_bg);
-        set_border_stroke(&self.wave_card, p.surface_border);
-        for t in &self.tracks {
-            set_border_bg(t, p.track_bg);
-        }
-        match p.festive {
-            FestiveKind::None => {
-                let _ = self.festive_line.SetVisibility(Visibility::Collapsed);
-                let _ = self.festive_tag.SetVisibility(Visibility::Collapsed);
-            }
-            FestiveKind::Christmas => {
-                let _ = self.festive_line.SetVisibility(Visibility::Visible);
-                set_border_bg(&self.festive_line, 0xAAF4C97A);
-                let _ = self.festive_tag.SetVisibility(Visibility::Visible);
-                set_text(&self.festive_tag_text, "❄ 圣诞");
-            }
-            FestiveKind::SpringFestival => {
-                let _ = self.festive_line.SetVisibility(Visibility::Visible);
-                set_border_bg(&self.festive_line, 0xCCF7CA72);
-                let _ = self.festive_tag.SetVisibility(Visibility::Visible);
-                set_text(&self.festive_tag_text, "🏮 新春");
-            }
-        }
+        self.repaint();
     }
 
-    pub fn toggle(&self, snap: &PowerSnapshot, pinned: bool, actions: &FlyoutActions) {
-        if self.is_visible() {
-            self.hide(actions);
+    pub fn update(&self, snap: &PowerSnapshot) {
+        {
+            let mut s = self.inner.borrow_mut();
+            s.last_snap = Some(snap.clone());
+        }
+        self.repaint();
+    }
+
+    fn repaint(&self) {
+        let hwnd = self.hwnd();
+        if hwnd.0.is_null() {
             return;
         }
-        // Debounce: if clicking the tray icon just blurred & auto-hid the flyout <280ms ago, stay hidden.
-        if let Some(t) = *self.last_hidden.lock().unwrap() {
-            if t.elapsed().as_millis() < 280 {
+        let (form, pinned, dock, theme, snap, hover, pressed) = {
+            let s = self.inner.borrow();
+            if !s.visible {
+                return;
+            }
+            (
+                s.form,
+                s.pinned,
+                s.dock,
+                s.theme,
+                s.last_snap.clone(),
+                s.hover,
+                s.pressed,
+            )
+        };
+        let rect = unsafe { get_rect(hwnd) };
+        let dpi = unsafe { GetDpiForWindow(hwnd).max(96) as i32 };
+        let view = crate::flyout_view::FlyView {
+            form,
+            width_px: rect_w(&rect).max(1),
+            height_px: rect_h(&rect).max(1),
+            dpi,
+            theme,
+            snap: snap.as_ref(),
+            pinned,
+            hover,
+            pressed,
+            dock,
+        };
+        let _ = crate::flyout_view::render(hwnd, &view);
+    }
+
+    /// Pin the flyout itself: stay visible on blur, topmost, and remember position.
+    pub fn set_pinned(&self, pinned: bool) {
+        let hwnd = self.hwnd();
+        let captured = if pinned && !hwnd.0.is_null() {
+            let r = unsafe { get_rect(hwnd) };
+            Some((r.left, r.top))
+        } else {
+            None
+        };
+        {
+            let mut s = self.inner.borrow_mut();
+            s.pinned = pinned;
+            if pinned && s.visible && s.pos.is_none() {
+                if let Some(p) = captured {
+                    s.pos = Some(p);
+                    save_pos(p);
+                }
+            }
+        }
+        if !hwnd.0.is_null() {
+            unsafe {
+                let insert = if pinned {
+                    Some(HWND_TOPMOST)
+                } else {
+                    Some(HWND_NOTOPMOST)
+                };
+                let _ = SetWindowPos(
+                    hwnd,
+                    insert,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+        }
+        self.repaint();
+    }
+
+    pub fn toggle(&self, snap: &PowerSnapshot, _pinned: bool, _actions: &FlyoutActions) {
+        if self.inner.borrow().visible {
+            self.hide_internal();
+            return;
+        }
+        // Debounce: tray icon click that just blurred/hid the flyout <280ms ago stays hidden.
+        let recent = self
+            .inner
+            .borrow()
+            .last_hidden
+            .map(|t| t.elapsed().as_millis() < 280)
+            .unwrap_or(false);
+        if recent {
+            return;
+        }
+        self.show(snap, false, _actions);
+    }
+
+    pub fn show(&self, snap: &PowerSnapshot, _pinned: bool, _actions: &FlyoutActions) {
+        let hwnd = self.hwnd();
+        if hwnd.0.is_null() {
+            return;
+        }
+        let (form, pinned, pos, dock, card_w, card_h) = {
+            let mut s = self.inner.borrow_mut();
+            s.last_snap = Some(snap.clone());
+            s.drag = None;
+            s.hover = None;
+            s.pressed = None;
+            s.menu_open = false;
+            s.tracking_leave = false;
+            // Compact capsule / bubble are persistent floating widgets: auto-pin them.
+            if s.form != FlyForm::Card && !s.pinned {
+                s.pinned = true;
+            }
+            (
+                s.form,
+                s.pinned,
+                s.pos,
+                s.dock,
+                s.card_w_dip,
+                s.card_h_dip,
+            )
+        };
+
+        let scale = dpi_scale(hwnd);
+        let (w, h) = form_px_size(form, card_w, card_h, scale);
+        let margin = px(6.0, scale);
+        let (x, y) = match pos {
+            Some((px0, py0)) => {
+                if form == FlyForm::Bubble && dock != DockEdge::None {
+                    (px0, py0)
+                } else {
+                    let work = work_rect_at(POINT {
+                        x: px0 + w / 2,
+                        y: py0 + h / 2,
+                    });
+                    clamp_origin(px0, py0, w, h, work, margin)
+                }
+            }
+            None => compute_anchor(hwnd, w, h),
+        };
+
+        {
+            let mut s = self.inner.borrow_mut();
+            s.visible = true;
+            if pinned && s.pos.is_none() {
+                s.pos = Some((x, y));
+                save_pos((x, y));
+            }
+        }
+
+        unsafe {
+            let insert = if pinned {
+                Some(HWND_TOPMOST)
+            } else {
+                Some(HWND_NOTOPMOST)
+            };
+            let _ = SetWindowPos(hwnd, insert, x, y, w, h, SWP_NOACTIVATE);
+        }
+        self.repaint();
+        unsafe {
+            if pinned {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            } else {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                // Force above ordinary windows even when the shell call does not grant
+                // foreground activation rights (e.g. invoked from a tray callback).
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_NOTOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
+        (self.actions.on_visibility_changed)(true);
+    }
+
+    /// Current widget form — used by the tray context menu to mark the active form.
+    pub fn current_form(&self) -> FlyForm {
+        self.inner.borrow().form
+    }
+
+    /// Show the flyout forced into `target` form (tray context menu:
+    /// 显示浮窗 / 显示迷你胶囊 / 显示悬浮球). No-op when already visible in that form.
+    pub fn show_form(&self, snap: &PowerSnapshot, target: FlyForm, actions: &FlyoutActions) {
+        {
+            let s = self.inner.borrow();
+            if s.visible && s.form == target {
                 return;
             }
         }
-        self.show(snap, pinned, actions);
+        self.switch_form(target);
+        self.show(snap, false, actions);
     }
 
-    pub fn show(&self, snap: &PowerSnapshot, pinned: bool, actions: &FlyoutActions) {
-        self.set_pin_state(pinned);
-        self.update(snap);
-        let rect = self.compute_anchor_rect();
-        let _ = self.app_window.MoveAndResize(rect);
-        // WinUI 3 requires Window::Activate() to initialize and render its XAML Island!
-        if !self.activated_once.swap(true, Ordering::SeqCst) {
-            let _ = self.window.Activate();
-            if let Ok(presenter) = self.app_window.Presenter().and_then(|p| p.cast::<OverlappedPresenter>()) {
-                let _ = presenter.SetBorderAndTitleBar(false, false);
-                let _ = presenter.SetIsAlwaysOnTop(true);
+    pub fn hide(&self, _actions: &FlyoutActions) {
+        self.hide_internal();
+    }
+
+    fn hide_internal(&self) {
+        let hwnd = self.hwnd();
+        {
+            let mut s = self.inner.borrow_mut();
+            if !s.visible {
+                return;
             }
-            unsafe {
-                let h = self.hwnd();
-                let style = GetWindowLongPtrW(h, GWL_STYLE) as u32;
-                let clean = (style & !(WS_CAPTION.0 | WS_THICKFRAME.0)) | WS_POPUP.0;
-                SetWindowLongPtrW(h, GWL_STYLE, clean as isize);
-                let _ = SetWindowPos(
-                    h,
-                    None,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                );
-            }
-            let _ = self.app_window.MoveAndResize(rect);
-        } else {
-            let _ = self.app_window.Show();
-            let _ = self.window.Activate();
+            s.visible = false;
+            s.last_hidden = Some(Instant::now());
+            s.drag = None;
+            s.hover = None;
+            s.pressed = None;
+            s.tracking_leave = false;
         }
         unsafe {
-            let _ = SetForegroundWindow(self.hwnd());
+            let _ = ReleaseCapture();
+            if !hwnd.0.is_null() {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            }
         }
-        self.visible.store(true, Ordering::SeqCst);
-        (actions.on_visibility_changed)(true);
+        (self.actions.on_visibility_changed)(false);
     }
 
-    pub fn hide(&self, actions: &FlyoutActions) {
-        if self.visible.swap(false, Ordering::SeqCst) {
-            *self.last_hidden.lock().unwrap() = Some(Instant::now());
-            let _ = self.app_window.Hide();
-            (actions.on_visibility_changed)(false);
-        }
-    }
-
-    fn compute_anchor_rect(&self) -> RectInt32 {
-        unsafe {
-            let mut pt = POINT::default();
-            let _ = GetCursorPos(&mut pt);
-            let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-            let mut info = MONITORINFO {
-                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                ..Default::default()
-            };
-            let work = if GetMonitorInfoW(hmon, &mut info).as_bool() {
-                info.rcWork
-            } else {
-                windows::Win32::Foundation::RECT { left: 0, top: 0, right: 1920, bottom: 1040 }
-            };
-            let dpi = GetDpiForWindow(self.hwnd()).max(96) as i32;
-            let w = FLYOUT_W_DIP * dpi / 96;
-            let h = FLYOUT_H_DIP * dpi / 96;
-            let margin = 12 * dpi / 96;
-
-            // Anchor cleanly near the tray icon X, clamped strictly inside the monitor's work area.
-            let min_x = work.left + margin;
-            let max_x = (work.right - w - margin).max(min_x);
-            let preferred_x = pt.x - w / 2;
-            let x = preferred_x.clamp(min_x, max_x);
-
-            // Place above bottom taskbar, or below top taskbar if cursor is near the top edge.
-            let y = if pt.y < work.top + (work.bottom - work.top) / 3 {
-                work.top + margin
-            } else {
-                (work.bottom - h - margin).max(work.top + margin)
-            };
-
-            RectInt32 { X: x, Y: y, Width: w, Height: h }
+    fn perform_button(&self, id: ButtonId) {
+        match id {
+            ButtonId::OpenMain => {
+                self.hide_internal();
+                (self.actions.on_open_main)();
+            }
+            ButtonId::Pin => {
+                let _ = (self.actions.on_toggle_pin)();
+                self.repaint();
+            }
+            ButtonId::Settings => {
+                self.hide_internal();
+                (self.actions.on_open_settings)();
+            }
+            ButtonId::Exit => {
+                self.hide_internal();
+                (self.actions.on_exit)();
+            }
         }
     }
 
-    pub fn update(&self, s: &PowerSnapshot) {
-        let est = &s.estimate;
-        let m_color = mode_color(s.mode);
-        let discharging = matches!(s.mode, PowerMode::Discharging | PowerMode::Hybrid);
-
-        set_border_bg(&self.status_dot, m_color);
-        set_border_bg(&self.status_pill, (m_color & 0x00FF_FFFF) | 0x1A00_0000);
-        set_border_stroke(&self.status_pill, (m_color & 0x00FF_FFFF) | 0x4D00_0000);
-        set_text(
-            &self.status_text,
-            match s.mode {
-                PowerMode::Charging => "充电中",
-                PowerMode::Discharging => "电池供电",
-                PowerMode::Hybrid => "混合补电",
-                PowerMode::PluggedIdle => "已接通",
-                PowerMode::Unknown => "连接中",
-            },
-        );
-
-        let system_load_w = if discharging { s.discharge_w } else { est.system_load_w };
-        let hero_w = if discharging { s.discharge_w } else { est.adapter_output_w };
-        let l_color = load_color(system_load_w);
-
-        set_border_bg(&self.tier_pill, (l_color & 0x00FF_FFFF) | 0x1E00_0000);
-        set_text_color(&self.tier_text, l_color);
-        set_text(&self.tier_text, load_tier_label(system_load_w));
-        set_border_bg(&self.gauge_fill, l_color);
-        let _ = self.gauge_fill.SetWidth(((hero_w / 100.0).clamp(0.0, 1.0) * 288.0).max(3.0));
-
-        if discharging {
-            set_text(&self.hero_label, "整机实时输出（电池实测）");
-            set_text(&self.hero_watts, &format!("−{:.1} W", s.discharge_w));
-            set_text(&self.charger_text, "电池直供");
-        } else {
-            set_text(&self.hero_label, "适配器输出 / 主机负载");
-            set_text(&self.hero_watts, &format!("≈{:.1} W", est.adapter_output_w));
-            set_text(
-                &self.charger_text,
-                &format!("{} · 主机 ≈{:.1} W", s.charger.short_label(), est.system_load_w),
-            );
+    /// Change the widget form programmatically (context menu / capsule & bubble clicks).
+    fn switch_form(&self, target: FlyForm) {
+        let hwnd = self.hwnd();
+        if hwnd.0.is_null() {
+            return;
         }
-
-        let (glyph, time_msg) = match s.mode {
-            PowerMode::Discharging | PowerMode::Hybrid => {
-                if s.discharge_w > 0.5 && s.remaining_wh > 0.1 {
-                    ("\u{E823}", format!("预计续航约 {}", format_duration_hours(s.remaining_wh / s.discharge_w)))
-                } else {
-                    ("\u{E823}", "正在计算剩余续航…".to_string())
-                }
-            }
-            PowerMode::Charging => {
-                let to_full = (s.full_wh - s.remaining_wh).max(0.0);
-                if s.charge_w > 1.0 && to_full > 0.2 {
-                    ("\u{E945}", format!("预计 {} 充满 · 充电 +{:.1} W", format_duration_hours(to_full / s.charge_w * 1.12), s.charge_w))
-                } else {
-                    ("\u{E945}", "即将充满 · 涓流维护中".to_string())
-                }
-            }
-            PowerMode::PluggedIdle => {
-                if system_load_w > 0.5 && s.remaining_wh > 0.1 {
-                    ("\u{E823}", format!("已满电 · 断电约续航 {}", format_duration_hours(s.remaining_wh / system_load_w)))
-                } else {
-                    ("\u{E945}", "外接电源供电 · 电池已充满".to_string())
-                }
-            }
-            PowerMode::Unknown => ("\u{E823}", "正在连接传感器…".to_string()),
+        let (old_form, dock, card_w_dip, card_h_dip) = {
+            let s = self.inner.borrow();
+            (s.form, s.dock, s.card_w_dip, s.card_h_dip)
         };
-        let _ = self.time_icon.SetGlyph(&HSTRING::from(glyph));
-        set_text(&self.time_text, &time_msg);
-
-        // Battery capsule
-        let pct = s.battery_percent.clamp(0.0, 100.0);
-        let _ = self.batt_fill.SetWidth((pct / 100.0 * 31.0).clamp(2.0, 31.0));
-        let batt_col = if s.mode == PowerMode::Charging {
-            0xFF34D399
-        } else if pct < 15.0 {
-            0xFFFB7185
-        } else if pct < 30.0 {
-            0xFFF59E0B
-        } else {
-            0xFF34D399
-        };
-        set_border_bg(&self.batt_fill, batt_col);
-        let _ = self.batt_bolt.SetVisibility(if s.mode == PowerMode::Charging {
-            Visibility::Visible
-        } else {
-            Visibility::Collapsed
+        if old_form == target && !(target == FlyForm::Bubble && dock != DockEdge::None) {
+            return;
+        }
+        let rect = unsafe { get_rect(hwnd) };
+        let scale = dpi_scale(hwnd);
+        let (nw, nh) = form_px_size(target, card_w_dip, card_h_dip, scale);
+        let margin = px(8.0, scale);
+        let center_x = (rect.left + rect.right) / 2;
+        let center_y = (rect.top + rect.bottom) / 2;
+        let work = work_rect_at(POINT {
+            x: center_x,
+            y: center_y,
         });
-        set_text(&self.batt_main, &format!("{:.1}%  ·  {:.1} / {:.1} Wh", pct, s.remaining_wh, s.full_wh));
-        set_text(&self.batt_sub, &format!("{:.2} V · {:.2} A · 健康 {:.1}%", s.voltage_v, s.battery_current_a, s.health_percent));
-        let rate = match s.mode {
-            PowerMode::Charging => format!("+{:.1} W", s.charge_w),
-            PowerMode::Discharging | PowerMode::Hybrid => format!("−{:.1} W", s.discharge_w),
-            PowerMode::PluggedIdle => "满电".to_string(),
-            PowerMode::Unknown => "--".to_string(),
-        };
-        set_text(&self.batt_rate, &rate);
-        set_text_color(&self.batt_rate, if discharging { 0xFFF59E0B } else { 0xFF34D399 });
 
-        // Hardware breakdown bars
-        let denom = system_load_w.max(s.package_w + est.rest_w).max(0.1);
-        let non_dgpu_rest = (est.rest_w - est.dgpu_w).max(0.0);
-        set_text(&self.pkg_label, &format!("{}（CPU {:.1} / 核显 {:.1}）", s.platform.label(), s.cpu_w, s.gpu_w));
-        set_text(&self.pkg_val, &format!("{:.1} W", s.package_w));
-        let _ = self.pkg_bar.SetWidth(((s.package_w / denom).clamp(0.0, 1.0) * 288.0).max(if s.package_w > 0.1 { 3.0 } else { 0.0 }));
-
-        set_text(&self.rest_val, &format!("≈{:.1} W", non_dgpu_rest));
-        let _ = self.rest_bar.SetWidth(((non_dgpu_rest / denom).clamp(0.0, 1.0) * 288.0).max(if non_dgpu_rest > 0.1 { 3.0 } else { 0.0 }));
-
-        if s.dgpu_active {
-            set_text(&self.dgpu_label, &format!("NVIDIA 独显（负载 {}%）", s.dgpu_util));
-            set_text(
-                &self.dgpu_val,
-                &if est.dgpu_measured { format!("实测 {:.1} W", est.dgpu_w) } else { format!("≈{:.1} W", est.dgpu_w) },
-            );
-            let _ = self.dgpu_bar.SetWidth(((est.dgpu_w / denom).clamp(0.0, 1.0) * 288.0).max(4.0));
-        } else {
-            set_text(&self.dgpu_label, "NVIDIA 独显（深度休眠）");
-            set_text(&self.dgpu_val, "0.0 W");
-            let _ = self.dgpu_bar.SetWidth(0.0);
-        }
-
-        // Mini 16-bar waveform
-        let hist = &s.history;
-        let max_v = hist.iter().map(|p| p.total_w).fold(0.0f32, f32::max);
-        let scale = if max_v > 65.0 { 100.0 } else if max_v > 38.0 { 65.0 } else { 42.0 };
-        set_text(&self.wave_stats, &format!("峰值 {:.1} W · 均值 {:.1} W", s.peak_w, s.avg_w));
-
-        let n = hist.len();
-        let start = n.saturating_sub(FLY_BARS);
-        let slice = &hist[start..];
-        let pad = FLY_BARS.saturating_sub(slice.len());
-        for i in 0..FLY_BARS {
-            if i < pad {
-                let _ = self.bars[i].SetHeight(2.0);
-                let _ = self.bars[i].SetBackground(&self.brush_muted);
-            } else {
-                let w = slice[i - pad].total_w;
-                let h = ((w / scale).clamp(0.0, 1.0) * 22.0).max(2.5) as f64;
-                let _ = self.bars[i].SetHeight(h);
-                let brush = if w < 15.0 {
-                    &self.brush_teal
-                } else if w < 35.0 {
-                    &self.brush_cyan
-                } else if w < 60.0 {
-                    &self.brush_amber
+        let (raw_x, raw_y) = match (old_form, target) {
+            (FlyForm::Bubble, _) if dock != DockEdge::None => {
+                let x = if dock == DockEdge::Left {
+                    work.left + margin
                 } else {
-                    &self.brush_coral
+                    work.right - nw - margin
                 };
-                let _ = self.bars[i].SetBackground(brush);
+                (x, center_y - nh / 2)
+            }
+            (FlyForm::Bubble, _) => (center_x - nw / 2, center_y - nh / 2),
+            (FlyForm::Compact, FlyForm::Card) => (rect.left, rect.bottom - nh),
+            _ => (rect.left, rect.top),
+        };
+        let (x, y) = clamp_origin(raw_x, raw_y, nw, nh, work, 0);
+
+        {
+            let mut s = self.inner.borrow_mut();
+            s.form = target;
+            s.dock = DockEdge::None;
+            s.hover = None;
+            s.pressed = None;
+            s.drag = None;
+            s.pos = Some((x, y));
+        }
+        save_pref("flyout_form", target.key());
+        save_pref("flyout_dock", "none");
+        save_pos((x, y));
+        unsafe {
+            let _ = ReleaseCapture();
+            let _ = SetWindowPos(hwnd, None, x, y, nw, nh, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        if target != FlyForm::Card {
+            self.set_pinned(true);
+        } else {
+            self.repaint();
+        }
+    }
+
+    fn window_size(&self) -> (i32, i32) {
+        let hwnd = self.hwnd();
+        if hwnd.0.is_null() {
+            return (1, 1);
+        }
+        let r = unsafe { get_rect(hwnd) };
+        (rect_w(&r).max(1), rect_h(&r).max(1))
+    }
+
+    fn edge_at(&self, px_x: i32, px_y: i32) -> EdgeFlags {
+        let (form, scale) = {
+            let s = self.inner.borrow();
+            (s.form, dpi_scale(self.hwnd()))
+        };
+        let (w, h) = self.window_size();
+        let (wf, hf) = (w as f32, h as f32);
+        let m = 8.0 * scale;
+        let mut e = EdgeFlags::default();
+        match form {
+            FlyForm::Card => {
+                if (px_x as f32) <= m {
+                    e.left = true;
+                } else if (px_x as f32) >= wf - m {
+                    e.right = true;
+                }
+                if (px_y as f32) <= m {
+                    e.top = true;
+                } else if (px_y as f32) >= hf - m {
+                    e.bottom = true;
+                }
+            }
+            FlyForm::Compact => {
+                if (px_x as f32) <= m {
+                    e.left = true;
+                } else if (px_x as f32) >= wf - m {
+                    e.right = true;
+                }
+            }
+            FlyForm::Bubble => {}
+        }
+        e
+    }
+
+    fn cursor_for_pos(&self, px_x: i32, px_y: i32) -> PCWSTR {
+        let e = self.edge_at(px_x, px_y);
+        if e.any() {
+            return edge_cursor(e);
+        }
+        let form = self.inner.borrow().form;
+        match form {
+            FlyForm::Card => {
+                let (w, h) = self.window_size();
+                if card_button_at(w, h, px_x, px_y).is_some() {
+                    IDC_HAND
+                } else {
+                    IDC_ARROW
+                }
+            }
+            FlyForm::Compact | FlyForm::Bubble => IDC_HAND,
+        }
+    }
+
+    fn update_hover_from_client(&self, px_x: i32, px_y: i32) {
+        let form = self.inner.borrow().form;
+        let hover = if form == FlyForm::Card {
+            let (w, h) = self.window_size();
+            card_button_at(w, h, px_x, px_y)
+        } else {
+            None
+        };
+        let changed = {
+            let mut s = self.inner.borrow_mut();
+            let old = s.hover;
+            s.hover = hover;
+            old != hover
+        };
+        if changed {
+            self.repaint();
+        }
+    }
+
+    fn compute_resize(&self, state: &DragState, dx: i32, dy: i32, scale: f32) -> ResizeOutcome {
+        let (form, card_w_dip, card_h_dip) = {
+            let s = self.inner.borrow();
+            (s.form, s.card_w_dip, s.card_h_dip)
+        };
+        let _ = (card_w_dip, card_h_dip);
+        let s = state.start_rect;
+        let e = state.edge;
+        match form {
+            FlyForm::Card => {
+                let mut left = s.left;
+                let mut right = s.right;
+                let mut top = s.top;
+                let mut bottom = s.bottom;
+                if e.left {
+                    left = s.left + dx;
+                } else if e.right {
+                    right = s.right + dx;
+                }
+                if e.top {
+                    top = s.top + dy;
+                } else if e.bottom {
+                    bottom = s.bottom + dy;
+                }
+                let new_w = right - left;
+                let new_h = bottom - top;
+                if new_w <= px(CARD_TO_COMPACT_W, scale)
+                    || new_h <= px(CARD_TO_COMPACT_H, scale)
+                {
+                    let cw = px(COMPACT_W_DIP, scale);
+                    let ch = px(COMPACT_H_DIP, scale);
+                    let x = if e.left { right - cw } else { left };
+                    let y = if e.top { bottom - ch } else { top };
+                    let work = work_rect_at(POINT {
+                        x: x + cw / 2,
+                        y: y + ch / 2,
+                    });
+                    let (x, y) = clamp_origin(x, y, cw, ch, work, 0);
+                    return ResizeOutcome::Switch(FlyForm::Compact, x, y, cw, ch);
+                }
+                // clamp to allowed card range
+                let min_w = px(CARD_MIN_W, scale);
+                let max_w = px(CARD_MAX_W, scale);
+                let min_h = px(CARD_MIN_H, scale);
+                let max_h = px(CARD_MAX_H, scale);
+                let w = new_w.clamp(min_w, max_w);
+                let h = new_h.clamp(min_h, max_h);
+                let left = if e.left { right - w } else { left };
+                let top = if e.top { bottom - h } else { top };
+                ResizeOutcome::Apply(RECT {
+                    left,
+                    top,
+                    right: left + w,
+                    bottom: top + h,
+                })
+            }
+            FlyForm::Compact => {
+                let mut left = s.left;
+                let mut right = s.right;
+                if e.left {
+                    left = s.left + dx;
+                } else if e.right {
+                    right = s.right + dx;
+                }
+                let new_w = right - left;
+                if new_w <= px(COMPACT_TO_BUBBLE_W, scale) {
+                    let bs = px(BUBBLE_DIP, scale);
+                    let x = if e.left { right - bs } else { left };
+                    let y = s.top + (rect_h(&s) - bs) / 2;
+                    let work = work_rect_at(POINT {
+                        x: x + bs / 2,
+                        y: y + bs / 2,
+                    });
+                    let (x, y) = clamp_origin(x, y, bs, bs, work, 0);
+                    return ResizeOutcome::Switch(FlyForm::Bubble, x, y, bs, bs);
+                }
+                if new_w >= px(COMPACT_TO_CARD_W, scale) {
+                    let cw = px(card_w_dip, scale);
+                    let ch = px(card_h_dip, scale);
+                    let x = if e.left { right - cw } else { left };
+                    let y = s.top;
+                    let work = work_rect_at(POINT {
+                        x: x + cw / 2,
+                        y: y + ch / 2,
+                    });
+                    let (x, y) = clamp_origin(x, y, cw, ch, work, 0);
+                    return ResizeOutcome::Switch(FlyForm::Card, x, y, cw, ch);
+                }
+                let w = new_w.clamp(px(COMPACT_MIN_W, scale), px(COMPACT_MAX_W, scale));
+                let ch = px(COMPACT_H_DIP, scale);
+                let left = if e.left { right - w } else { left };
+                ResizeOutcome::Apply(RECT {
+                    left,
+                    top: s.top,
+                    right: left + w,
+                    bottom: s.top + ch,
+                })
+            }
+            FlyForm::Bubble => ResizeOutcome::Apply(s),
+        }
+    }
+
+    fn apply_morph(&self, form: FlyForm, x: i32, y: i32, w: i32, h: i32) {
+        let hwnd = self.hwnd();
+        let scale = dpi_scale(hwnd);
+        {
+            let mut s = self.inner.borrow_mut();
+            s.form = form;
+            s.dock = DockEdge::None;
+            s.hover = None;
+            s.pressed = None;
+            s.drag = None;
+            s.pos = Some((x, y));
+            if form == FlyForm::Card {
+                s.card_w_dip = w as f32 / scale;
+                s.card_h_dip = h as f32 / scale;
+            }
+            save_pref("flyout_form", form.key());
+            save_pref("flyout_dock", "none");
+            save_pos((x, y));
+            save_card_size(s.card_w_dip, s.card_h_dip);
+        }
+        unsafe {
+            let _ = ReleaseCapture();
+            let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        if form != FlyForm::Card {
+            self.set_pinned(true);
+        } else {
+            self.repaint();
+        }
+    }
+
+    fn handle_drag_move(&self, hwnd: HWND) {
+        let mut state = match self.inner.borrow().drag {
+            Some(d) => d,
+            None => return,
+        };
+        let mut cur = POINT::default();
+        unsafe {
+            let _ = GetCursorPos(&mut cur);
+        }
+        let dx = cur.x - state.start_cursor.x;
+        let dy = cur.y - state.start_cursor.y;
+        let scale = dpi_scale(hwnd);
+        let threshold = px(3.0, scale).max(2);
+        if !state.moved {
+            if dx.abs() < threshold && dy.abs() < threshold {
+                return;
+            }
+            state.moved = true;
+            if let Some(d) = self.inner.borrow_mut().drag.as_mut() {
+                d.moved = true;
+            }
+        }
+        match state.kind {
+            DragKind::Button(_) => {}
+            DragKind::Move => {
+                let w = rect_w(&state.start_rect);
+                let h = rect_h(&state.start_rect);
+                let nx = state.start_rect.left + dx;
+                let ny = state.start_rect.top + dy;
+                let work = work_rect_at(cur);
+                let (nx, ny) = clamp_origin(nx, ny, w, h, work, 0);
+                unsafe {
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        nx,
+                        ny,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+            }
+            DragKind::Resize => match self.compute_resize(&state, dx, dy, scale) {
+                ResizeOutcome::Apply(rect) => {
+                    let (w, h) = (rect_w(&rect), rect_h(&rect));
+                    unsafe {
+                        let _ = SetWindowPos(
+                            hwnd,
+                            None,
+                            rect.left,
+                            rect.top,
+                            w,
+                            h,
+                            SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                    self.repaint();
+                }
+                ResizeOutcome::Switch(form, x, y, w, h) => {
+                    self.apply_morph(form, x, y, w, h);
+                }
+            },
+        }
+    }
+
+    fn finish_mouse_up(&self, hwnd: HWND, lparam: LPARAM) {
+        let drag = {
+            let mut s = self.inner.borrow_mut();
+            let d = s.drag.take();
+            s.pressed = None;
+            d
+        };
+        let Some(d) = drag else {
+            return;
+        };
+        unsafe {
+            let _ = ReleaseCapture();
+        }
+        let visible = self.inner.borrow().visible;
+        if !visible {
+            return;
+        }
+        if !d.moved {
+            match d.kind {
+                DragKind::Button(b) => {
+                    let (cx, cy) = client_xy(lparam);
+                    let (w, h) = self.window_size();
+                    if card_button_at(w, h, cx, cy) == Some(b) {
+                        self.perform_button(b);
+                    } else {
+                        self.update_hover_from_client(cx, cy);
+                    }
+                }
+                DragKind::Move => {
+                    let form = self.inner.borrow().form;
+                    match form {
+                        FlyForm::Compact => self.switch_form(FlyForm::Card),
+                        FlyForm::Bubble => self.switch_form(FlyForm::Compact),
+                        FlyForm::Card => {
+                            let (cx, cy) = client_xy(lparam);
+                            self.update_hover_from_client(cx, cy);
+                        }
+                    }
+                }
+                DragKind::Resize => {}
+            }
+            return;
+        }
+        let form = self.inner.borrow().form;
+        if matches!(d.kind, DragKind::Move) {
+            let rect = unsafe { get_rect(hwnd) };
+            let (w, h) = (rect_w(&rect), rect_h(&rect));
+            let mut x = rect.left;
+            let mut y = rect.top;
+            let mut dock = DockEdge::None;
+            if form == FlyForm::Bubble {
+                let mut cur = POINT::default();
+                unsafe {
+                    let _ = GetCursorPos(&mut cur);
+                }
+                let work = work_rect_at(cur);
+                let scale = dpi_scale(hwnd);
+                let thresh = px(BUBBLE_SNAP_DIP, scale);
+                let dl = x - work.left;
+                let dr = work.right - (x + w);
+                if dl <= thresh || dr <= thresh {
+                    if dl <= dr {
+                        dock = DockEdge::Left;
+                        x = work.left - w / 2;
+                    } else {
+                        dock = DockEdge::Right;
+                        x = work.right - w / 2;
+                    }
+                    y = y.clamp(work.top, (work.bottom - h).max(work.top));
+                    unsafe {
+                        let _ = SetWindowPos(
+                            hwnd,
+                            None,
+                            x,
+                            y,
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                }
+            }
+            {
+                let mut s = self.inner.borrow_mut();
+                s.pos = Some((x, y));
+                s.dock = dock;
+                s.hover = None;
+            }
+            save_pos((x, y));
+            save_pref("flyout_dock", dock.key());
+            self.repaint();
+        } else if matches!(d.kind, DragKind::Resize) {
+            let rect = unsafe { get_rect(hwnd) };
+            let scale = dpi_scale(hwnd);
+            {
+                let mut s = self.inner.borrow_mut();
+                s.pos = Some((rect.left, rect.top));
+                if s.form == FlyForm::Card {
+                    s.card_w_dip = rect_w(&rect) as f32 / scale;
+                    s.card_h_dip = rect_h(&rect) as f32 / scale;
+                }
+                save_pos((rect.left, rect.top));
+                save_card_size(s.card_w_dip, s.card_h_dip);
+            }
+            save_pref("flyout_dock", "none");
+        }
+    }
+
+    fn show_menu(&self, screen_x: i32, screen_y: i32) {
+        let hwnd = self.hwnd();
+        let (form, pinned) = {
+            let s = self.inner.borrow();
+            (s.form, s.pinned)
+        };
+        self.inner.borrow_mut().menu_open = true;
+        unsafe {
+            let _ = SetForegroundWindow(hwnd);
+            let Ok(menu) = CreatePopupMenu() else {
+                self.inner.borrow_mut().menu_open = false;
+                return;
+            };
+            let check = |on: bool| {
+                if on {
+                    MF_STRING | MF_CHECKED
+                } else {
+                    MF_STRING
+                }
+            };
+            let _ = AppendMenuW(menu, MF_STRING, 1, w!("打开主界面"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+            let _ = AppendMenuW(menu, check(form == FlyForm::Card), 10, w!("完整卡片"));
+            let _ = AppendMenuW(menu, check(form == FlyForm::Compact), 11, w!("迷你胶囊"));
+            let _ = AppendMenuW(menu, check(form == FlyForm::Bubble), 12, w!("悬浮球"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+            let _ = AppendMenuW(menu, check(pinned), 20, w!("置顶"));
+            let _ = AppendMenuW(menu, MF_STRING, 21, w!("设置"));
+            let _ = AppendMenuW(menu, MF_STRING, 22, w!("隐藏"));
+            let _ = AppendMenuW(menu, MF_STRING, 23, w!("退出"));
+            let cmd = TrackPopupMenu(
+                menu,
+                TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                screen_x,
+                screen_y,
+                None,
+                hwnd,
+                None,
+            )
+            .0;
+            let _ = DestroyMenu(menu);
+            let _ = PostMessageW(Some(hwnd), 0, WPARAM(0), LPARAM(0));
+            self.inner.borrow_mut().menu_open = false;
+            match cmd {
+                1 => {
+                    self.hide_internal();
+                    (self.actions.on_open_main)();
+                }
+                10 => self.switch_form(FlyForm::Card),
+                11 => self.switch_form(FlyForm::Compact),
+                12 => self.switch_form(FlyForm::Bubble),
+                20 => {
+                    let _ = (self.actions.on_toggle_pin)();
+                }
+                21 => {
+                    self.hide_internal();
+                    (self.actions.on_open_settings)();
+                }
+                22 => self.hide_internal(),
+                23 => {
+                    self.hide_internal();
+                    (self.actions.on_exit)();
+                }
+                _ => {
+                    let need_hide = {
+                        let s = self.inner.borrow();
+                        !s.pinned && s.visible
+                    };
+                    if need_hide {
+                        self.hide_internal();
+                    }
+                }
             }
         }
     }
+
+    fn on_message(
+        &self,
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Option<LRESULT> {
+        match msg {
+            WM_NCDESTROY => {
+                unsafe {
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                }
+                None
+            }
+            WM_ACTIVATE => {
+                let state = (wparam.0 & 0xFFFF) as u32;
+                if state == WA_INACTIVE {
+                    let should_hide = {
+                        let s = self.inner.borrow();
+                        !s.pinned && s.drag.is_none() && !s.menu_open
+                    };
+                    if should_hide {
+                        self.hide_internal();
+                    }
+                }
+                Some(LRESULT(0))
+            }
+            WM_MOUSEACTIVATE => {
+                if self.inner.borrow().pinned {
+                    Some(LRESULT(MA_NOACTIVATE as isize))
+                } else {
+                    None
+                }
+            }
+            WM_KEYDOWN => {
+                if (wparam.0 as u32) == VK_ESCAPE.0 as u32 && !self.inner.borrow().pinned {
+                    self.hide_internal();
+                    return Some(LRESULT(0));
+                }
+                None
+            }
+            WM_ERASEBKGND => Some(LRESULT(1)),
+            WM_SETCURSOR => {
+                let mut pt = POINT::default();
+                if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+                    unsafe {
+                        let _ = ScreenToClient(hwnd, &mut pt);
+                    }
+                    let id = self.cursor_for_pos(pt.x, pt.y);
+                    if let Ok(cursor) = unsafe { LoadCursorW(None, id) } {
+                        unsafe {
+                            SetCursor(Some(cursor));
+                        }
+                        return Some(LRESULT(1));
+                    }
+                }
+                None
+            }
+            WM_MOUSEMOVE => {
+                let dragging = self.inner.borrow().drag.is_some();
+                if dragging {
+                    self.handle_drag_move(hwnd);
+                    return Some(LRESULT(0));
+                }
+                let (cx, cy) = client_xy(lparam);
+                let need_track = {
+                    let mut s = self.inner.borrow_mut();
+                    if !s.tracking_leave {
+                        s.tracking_leave = true;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if need_track {
+                    let mut tme = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    unsafe {
+                        let _ = TrackMouseEvent(&mut tme);
+                    }
+                }
+                self.update_hover_from_client(cx, cy);
+                Some(LRESULT(0))
+            }
+            WM_MOUSELEAVE => {
+                let changed = {
+                    let mut s = self.inner.borrow_mut();
+                    s.tracking_leave = false;
+                    let old = s.hover;
+                    s.hover = None;
+                    old.is_some()
+                };
+                if changed {
+                    self.repaint();
+                }
+                Some(LRESULT(0))
+            }
+            WM_LBUTTONDOWN => {
+                let (cx, cy) = client_xy(lparam);
+                let form = self.inner.borrow().form;
+                let edge = self.edge_at(cx, cy);
+                let (w, h) = self.window_size();
+                let kind = if edge.any() {
+                    DragKind::Resize
+                } else {
+                    match form {
+                        FlyForm::Card => match card_button_at(w, h, cx, cy) {
+                            Some(b) => DragKind::Button(b),
+                            None => DragKind::Move,
+                        },
+                        _ => DragKind::Move,
+                    }
+                };
+                let mut cur = POINT::default();
+                unsafe {
+                    let _ = GetCursorPos(&mut cur);
+                }
+                let start_rect = unsafe { get_rect(hwnd) };
+                let mut repaint_needed = false;
+                {
+                    let mut s = self.inner.borrow_mut();
+                    s.drag = Some(DragState {
+                        kind,
+                        start_cursor: cur,
+                        start_rect,
+                        moved: false,
+                        edge,
+                    });
+                    match kind {
+                        DragKind::Button(b) => {
+                            s.pressed = Some(b);
+                            s.hover = Some(b);
+                            repaint_needed = true;
+                        }
+                        _ => {
+                            s.pressed = None;
+                        }
+                    }
+                }
+                unsafe {
+                    SetCapture(hwnd);
+                }
+                if repaint_needed {
+                    self.repaint();
+                }
+                Some(LRESULT(0))
+            }
+            WM_LBUTTONUP => {
+                self.finish_mouse_up(hwnd, lparam);
+                Some(LRESULT(0))
+            }
+            WM_RBUTTONUP => {
+                let mut pt = POINT::default();
+                unsafe {
+                    let _ = GetCursorPos(&mut pt);
+                }
+                self.show_menu(pt.x, pt.y);
+                Some(LRESULT(0))
+            }
+            WM_DPICHANGED => {
+                let new_dpi = ((wparam.0 >> 16) & 0xFFFF) as f32;
+                let scale = (new_dpi / 96.0).max(1.0);
+                let (form, cw, ch) = {
+                    let s = self.inner.borrow();
+                    (s.form, s.card_w_dip, s.card_h_dip)
+                };
+                let (w, h) = form_px_size(form, cw, ch, scale);
+                let (mut x, mut y) = {
+                    let r = unsafe { get_rect(hwnd) };
+                    (r.left, r.top)
+                };
+                if lparam.0 != 0 {
+                    let suggested = unsafe { &*(lparam.0 as *const RECT) };
+                    x = suggested.left;
+                    y = suggested.top;
+                }
+                let work = work_rect_at(POINT {
+                    x: x + w / 2,
+                    y: y + h / 2,
+                });
+                let dock = self.inner.borrow().dock;
+                if !(form == FlyForm::Bubble && dock != DockEdge::None) {
+                    let (cx, cy) = clamp_origin(x, y, w, h, work, 0);
+                    x = cx;
+                    y = cy;
+                }
+                {
+                    let mut s = self.inner.borrow_mut();
+                    s.pos = Some((x, y));
+                    save_pos((x, y));
+                }
+                unsafe {
+                    let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+                self.repaint();
+                Some(LRESULT(0))
+            }
+            _ => None,
+        }
+    }
+}
+
+unsafe extern "system" fn wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_NCCREATE {
+        let cs = &*(lparam.0 as *const CREATESTRUCTW);
+        if !cs.lpCreateParams.is_null() {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, cs.lpCreateParams as isize);
+        }
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const TrayFlyout;
+    if ptr.is_null() {
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+    let fly = &*ptr;
+    if let Some(result) = fly.on_message(hwnd, msg, wparam, lparam) {
+        return result;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+fn compute_anchor(hwnd: HWND, w: i32, h: i32) -> (i32, i32) {
+    let mut pt = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut pt);
+    }
+    let work = work_rect_at(pt);
+    let scale = dpi_scale(hwnd);
+    let margin = px(12.0, scale);
+    let min_x = work.left + margin;
+    let max_x = (work.right - w - margin).max(min_x);
+    let x = (pt.x - w / 2).clamp(min_x, max_x);
+    let y = if pt.y < work.top + (work.bottom - work.top) / 3 {
+        work.top + margin
+    } else {
+        (work.bottom - h - margin).max(work.top + margin)
+    };
+    (x, y)
 }

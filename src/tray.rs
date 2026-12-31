@@ -27,8 +27,12 @@ const TRAY_MESSAGE: u32 = WM_APP + 0x41;
 const TRAY_ID: u32 = 1;
 
 pub struct TrayCallbacks {
+    /// Left click: open (or close) the floating flyout.
     pub on_toggle_flyout: Box<dyn Fn() + Send>,
+    /// Double click: show the main window.
     pub on_show_main: Box<dyn Fn() + Send>,
+    /// Right click: pop up the tray context menu (main window / flyout forms / exit).
+    pub on_tray_menu: Box<dyn Fn() + Send>,
     pub on_visibility_changed: Box<dyn Fn(bool) + Send>,
 }
 
@@ -203,9 +207,15 @@ unsafe extern "system" fn subclass_proc(
             if let Some(state) = tray_state().0.as_ref() {
                 (state.callbacks.on_show_main)();
             }
-        } else if mouse == WM_LBUTTONUP || mouse == WM_RBUTTONUP || mouse == WM_CONTEXTMENU {
+        } else if mouse == WM_LBUTTONUP {
+            // Left click: open (or close) the floating flyout.
             if let Some(state) = tray_state().0.as_ref() {
                 (state.callbacks.on_toggle_flyout)();
+            }
+        } else if mouse == WM_RBUTTONUP || mouse == WM_CONTEXTMENU {
+            // Right click: popup menu (show main window / flyout forms / exit).
+            if let Some(state) = tray_state().0.as_ref() {
+                (state.callbacks.on_tray_menu)();
             }
         }
         return LRESULT(0);
